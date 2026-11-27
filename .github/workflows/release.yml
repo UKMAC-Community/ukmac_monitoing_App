@@ -1,6 +1,8 @@
 # Builds the installers for Mac and Windows and publishes them, with the update file (latest.json), as a
-# GitHub Release of this repository. The app reads its updates from there (see plugins.updater in
-# src-tauri/tauri.conf.json). See RELEASING.md.
+# GitHub Release of the PUBLIC releases repository (RELEASES_OWNER/RELEASES_NAME below). The code stays in this
+# repository, which can be private; the releases repository holds only the installers. The app reads its updates
+# from there (see plugins.updater in src-tauri/tauri.conf.json and MANIFEST_URL in src-tauri/src/services/ui_update.rs).
+# See RELEASING.md.
 #
 # When it runs:
 #   - a push to main: the tests run, and if they pass the next version (one patch above the last release) is built and
@@ -12,6 +14,8 @@
 #   TAURI_SIGNING_PRIVATE_KEY   the updater signing key (contents of ~/.ukmac-signing/ukmac-updater.key)
 #   UKMAC_GOOGLE_CLIENT_ID      the shared Google client. Required: whatever this builds is what every installed
 #   UKMAC_GOOGLE_CLIENT_SECRET  app updates to, so a build without them would take Google sign-in away.
+#   RELEASES_TOKEN              a fine-grained token with Contents: read and write on the releases repository only
+#                               (this workflow's own token cannot write to another repository).
 name: Release
 
 on:
@@ -27,6 +31,12 @@ concurrency:
 
 permissions:
   contents: write
+
+# Where the installers are published. Must be public and have at least one commit (a README), because each
+# release's tag is made on its main branch.
+env:
+  RELEASES_OWNER: UKMAC-Community
+  RELEASES_NAME: ukmac-monitoring-releases
 
 jobs:
   # A push to main is only released if the tests pass.
@@ -58,16 +68,19 @@ jobs:
           A: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           B: ${{ secrets.UKMAC_GOOGLE_CLIENT_ID }}
           C: ${{ secrets.UKMAC_GOOGLE_CLIENT_SECRET }}
+          D: ${{ secrets.RELEASES_TOKEN }}
         run: |
-          for name in A B C; do
+          for name in A B C D; do
             if [ -z "${!name}" ]; then echo "A required secret is empty (see the header of release.yml)"; exit 1; fi
           done
       - name: Create the draft release
         id: create
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          SOURCE_TOKEN: ${{ github.token }}
         run: |
+          releases="${RELEASES_OWNER}/${RELEASES_NAME}"
           written="$(node -p "require('./src-tauri/tauri.conf.json').version")"
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             # A tag releases the version written in the files, which must all agree and match the tag.
@@ -77,14 +90,18 @@ jobs:
             [ "${GITHUB_REF_NAME}" = "v$version" ] || { echo "Tag ${GITHUB_REF_NAME} does not match version $version"; exit 1; }
           else
             # A push to main releases one patch above the last release (or the version written in the files, if that is higher).
-            last="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name 2>/dev/null || echo v0.0.0)"
+            # The first time, the releases repository has none yet: carry on from this repository's last one.
+            last="$(gh api "repos/${releases}/releases/latest" --jq .tag_name 2>/dev/null \
+              || GH_TOKEN="$SOURCE_TOKEN" gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name 2>/dev/null \
+              || echo v0.0.0)"
             version="$(node -e '
               const [written, last] = process.argv.slice(1).map((text) => text.replace(/^v/, "").split(".").map(Number));
               const newer = written[0] - last[0] || written[1] - last[1] || written[2] - last[2];
               console.log(newer > 0 ? written.join(".") : [last[0], last[1], last[2] + 1].join("."));
             ' "$written" "$last")"
           fi
-          id="$(gh api "repos/${GITHUB_REPOSITORY}/releases" -f tag_name="v$version" -f target_commitish="${GITHUB_SHA}" \
+          # The tag is made in the releases repository, which does not have this repository's commits: tag its main.
+          id="$(gh api "repos/${releases}/releases" -f tag_name="v$version" -f target_commitish=main \
             -f name="UKMAC Monitoring v$version" -F draft=true \
             -f body="Open UKMAC Monitoring, then Settings > Updates > Check for updates. First install: download the installer for your computer below." \
             --jq .id)"
@@ -138,12 +155,15 @@ jobs:
           JS
       - uses: tauri-apps/tauri-action@v0
         env:
-          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ secrets.RELEASES_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           UKMAC_GOOGLE_CLIENT_ID: ${{ secrets.UKMAC_GOOGLE_CLIENT_ID }}
           UKMAC_GOOGLE_CLIENT_SECRET: ${{ secrets.UKMAC_GOOGLE_CLIENT_SECRET }}
         with:
+          owner: ${{ env.RELEASES_OWNER }}
+          repo: ${{ env.RELEASES_NAME }}
+          releaseCommitish: main
           releaseId: ${{ needs.create-release.outputs.release_id }}
           tagName: v${{ needs.create-release.outputs.version }}
           releaseDraft: true
@@ -155,7 +175,42 @@ jobs:
   publish:
     needs: [create-release, build]
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+      TAG: v${{ needs.create-release.outputs.version }}
     steps:
-      - env:
+      # Every download address in latest.json must be in the releases repository: an address anywhere else (such as this
+      # repository once it is private) would leave the apps unable to download the update. Stop before publishing if not.
+      - name: Check latest.json points at the releases repository
+        shell: bash
+        run: |
+          gh release download "$TAG" --repo "${RELEASES_OWNER}/${RELEASES_NAME}" --pattern latest.json --dir .
+          want="https://github.com/${RELEASES_OWNER}/${RELEASES_NAME}/releases/download/${TAG}/"
+          jq -r '.platforms[].url' latest.json
+          bad="$(jq -r --arg want "$want" '.platforms[].url | select(startswith($want) | not)' latest.json)"
+          if [ -n "$bad" ]; then echo "latest.json has addresses outside ${want}:"; echo "$bad"; exit 1; fi
+      - name: Publish
+        run: gh api "repos/${RELEASES_OWNER}/${RELEASES_NAME}/releases/${{ needs.create-release.outputs.release_id }}" -X PATCH -F draft=false
+      # Changeover: apps installed before the move still look for updates in THIS repository. While it is public, put
+      # the same latest.json here too: they then download the new version from the releases repository, and that
+      # version looks there from then on. Skipped by itself once this repository is private.
+      - name: Also offer it to apps still looking in this repository
+        if: ${{ !github.event.repository.private }}
+        shell: bash
+        env:
           GH_TOKEN: ${{ github.token }}
-        run: gh api "repos/${GITHUB_REPOSITORY}/releases/${{ needs.create-release.outputs.release_id }}" -X PATCH -F draft=false
+        run: |
+          notes="Installers: https://github.com/${RELEASES_OWNER}/${RELEASES_NAME}/releases/tag/${TAG}"
+          # A leftover draft with this tag (from an earlier run that stopped) is reused rather than duplicated.
+          id="$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq ".[] | select(.tag_name == \"${TAG}\") | .id" | head -n 1)"
+          if [ -z "$id" ]; then
+            id="$(gh api "repos/${GITHUB_REPOSITORY}/releases" -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" \
+              -f name="UKMAC Monitoring ${TAG}" -f body="$notes" -F draft=true --jq .id)"
+          fi
+          for asset in $(gh api "repos/${GITHUB_REPOSITORY}/releases/${id}/assets" --jq '.[] | select(.name == "latest.json") | .id'); do
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/assets/${asset}"
+          done
+          gh api -X POST -H "Content-Type: application/json" --input latest.json \
+            "https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/${id}/assets?name=latest.json" >/dev/null
+          gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/${id}" -F draft=false -f make_latest=true \
+            -f target_commitish="$GITHUB_SHA" -f body="$notes" >/dev/null
