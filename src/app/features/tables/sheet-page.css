@@ -250,20 +250,12 @@
   }
 }
 
-.kpi-panel.folded {
-  display: none;
-}
-
 .kpi-panel {
   flex: none;
   margin: 14px 20px 0;
   padding: 0;
   border-radius: var(--radius-lg);
   background: transparent;
-}
-
-.kpi-panel.folded {
-  padding-bottom: 10px;
 }
 
 .kpi-panel.after {

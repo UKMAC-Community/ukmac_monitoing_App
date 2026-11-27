@@ -94,6 +94,20 @@ describe('a Google Sheet tab read into a table', () => {
     expect(problems).toBe(1);
   });
 
+  it('reads the number under a cell the sheet shows as a date, into a column of numbers (5 shown as 1900-01-04)', () => {
+    const columns = [col('c1', 'Zone'), col('c2', 'Planned std', 'number'), col('c3', 'Date', 'date')];
+    // As the reader gives the tab: each date cell as its day, and the number the sheet keeps under it.
+    const sheet: ExcelSheetData = {
+      ...tab(['Zone', 'Planned std', 'Date'], [['A49', '1900-01-04', '2026-06-16'], ['A50', '3', ''], ['A51', '1899-12-30', '']], [false, true, true]),
+      dateNumbers: new Map([['0:1', '5'], ['0:2', '46189'], ['2:1', '0.35']]),
+    };
+    const { matched } = matchHeaders(columns, sheet.headers, {});
+    const { rows, problems } = cellsFor(matched, sheet, () => []);
+    // The amount is its number again; a real date stays a date.
+    expect(rows).toEqual([{ c1: 'A49', c2: '5', c3: '2026-06-16' }, { c1: 'A50', c2: '3' }, { c1: 'A51', c2: '0.35' }]);
+    expect(problems).toBe(0);
+  });
+
   it('checks a link column against the values of the table it points to', () => {
     const columns = [col('c1', 'Zone', 'link', { source: "'Zones'[Zone]" })];
     const sheet = tab(['Zone'], [['zone a'], ['Zone Z']]);

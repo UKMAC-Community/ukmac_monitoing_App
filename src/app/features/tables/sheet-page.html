@@ -23,12 +23,6 @@
       @if (mode() === 'sheet' && problemCount()) {
         <span class="badge danger" title="Cells drawn red don't fit their column: a number, a date, a value from the list"><app-icon name="alert" /> {{ problemCount() }} cell{{ problemCount() === 1 ? '' : 's' }} to check</span>
       }
-      @if (mode() === 'table' && sheet.templateKey !== 'qa-qc-management' && hasDashboard()) {
-        <button type="button" class="btn btn-secondary btn-sm" title="Change the cards and charts of this table's dashboard" (click)="setMode('dashboard')"><app-icon name="edit" /> Edit dashboard</button>
-        <button type="button" class="btn btn-secondary btn-sm" (click)="togglePanel()" [attr.aria-expanded]="!panelHidden()" [title]="panelHidden() ? 'Show the dashboard' : 'Hide the dashboard: the rows come up'">
-          <app-icon name="chart" /> {{ panelHidden() ? 'Show dashboard' : 'Hide dashboard' }}
-        </button>
-      }
       <button type="button" class="btn btn-secondary btn-sm" (click)="toggleExport($event)" [attr.aria-expanded]="exportMenu() !== null">
         <app-icon name="file" /> Export <app-icon name="chevron-down" [size]="14" />
       </button>
@@ -88,13 +82,12 @@
             </button>
           </div>
         }
-        <section class="kpi-panel" [class.folded]="panelHidden()">
-          @if (!panelHidden()) {
-            <app-sheet-dashboard [sheet]="sheet" [formulas]="store.formulas()" part="top" [filter]="activeFilter()" (filterChange)="setFilter($event)" />
-          }
+        <!-- The table's dashboard, always shown over its rows (its Edit and Hide buttons were taken off the header). -->
+        <section class="kpi-panel">
+          <app-sheet-dashboard [sheet]="sheet" [formulas]="store.formulas()" part="top" [filter]="activeFilter()" (filterChange)="setFilter($event)" />
         </section>
 
-        @if (!panelHidden() && hasSummaries()) {
+        @if (hasSummaries()) {
           <section class="kpi-panel after">
             <app-sheet-dashboard [sheet]="sheet" [formulas]="store.formulas()" part="summaries" [filter]="activeFilter()" (filterChange)="setFilter($event)" />
           </section>
@@ -195,7 +188,7 @@
           <button type="button" class="btn btn-secondary btn-sm" (click)="setMode('sheet')"><app-icon name="grid" /> Open in sheet</button>
         </header>
         @if (applicationView()) {
-          <app-application-table [sheet]="sheet" [pivot]="pivot()" [searching]="filtered()" [missing]="gapColumns()" />
+          <app-application-table [sheet]="sheet" [pivot]="pivot()" [searching]="filtered()" [missing]="gapColumns()" [zones]="plotZones()" />
         } @else {
         <app-sheet-table
           [sheet]="sheet"

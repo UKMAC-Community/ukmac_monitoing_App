@@ -62,17 +62,38 @@ export function looseName(name: string): string {
   return name.toLowerCase().replace(/[\s_\-/\\.,:;()[\]{}'"’]+/g, '');
 }
 
-/** The farm sheet's own names for the tabs some tables read: Fertigation is its Fertilizer tab, Pesticides its Fungicide tab. */
+/**
+ * The farm sheet's own names for the tabs some tables read, the name it uses now first: Fertigation is its Fertilizer tab,
+ * Pesticides its Pesticide tab (its Fungicide tab until 2026-11-27).
+ */
 const FARM_TABS: Readonly<Record<string, readonly string[]>> = {
   fertigation: ['Fertilizer'],
-  pesticides: ['Fungicide'],
+  pesticides: ['Pesticide', 'Fungicide'],
 };
 
 /**
+ * The tab a table reads now when the one it was linked to is gone from the sheet: the one tab that goes by its name or by a
+ * name the farm's sheet gives it (Pesticides' Pesticide tab, once its Fungicide tab went). None when no tab, or more than
+ * one, does: the person picks.
+ */
+export function movedTab<T extends { name: string }>(
+  table: { title: string; templateKey?: string | null },
+  tabs: readonly T[],
+  gone: string,
+): T | null {
+  if (table.templateKey === 'zones') return null;
+  const names = new Set([tabNameOf(table), table.title, ...(FARM_TABS[table.templateKey ?? ''] ?? [])].map(looseName));
+  names.delete(looseName(gone));
+  const found = tabs.filter((tab) => names.has(looseName(tab.name)));
+  return found.length === 1 ? found[0] : null;
+}
+
+/**
  * The tab a table is connected to unless the person picks another: the tab it reads now, when it reads this sheet;
- * none when it reads another sheet (its link stays as it is); else the tab that goes by its name, or by the name the
- * farm's sheet gives it (Fertigation's Fertilizer tab). Zones never gets one by itself: it holds the map's plot
- * outlines, and a read would replace them by the tab's rows.
+ * when it reads another sheet (a test copy, before the farm's real one), the tab of the same name in this one, so the
+ * whole MAC moves over in one go; else the tab that goes by its name, or by the name the farm's sheet gives it
+ * (Fertigation's Fertilizer tab). Zones gets one by itself only when it is read from Google already: it holds the
+ * map's plot outlines, and a read replaces them by the tab's rows.
  */
 export function defaultTab(
   table: { title: string; templateKey?: string | null },
@@ -81,7 +102,11 @@ export function defaultTab(
   spreadsheetId: string,
 ): string | null {
   const find = (name: string) => tabs.find((tab) => tab.name === name) ?? tabs.find((tab) => looseName(tab.name) === looseName(name));
-  if (link) return link.spreadsheetId === spreadsheetId ? (find(link.tabTitle)?.name ?? null) : null;
+  if (link) {
+    if (link.spreadsheetId === spreadsheetId) return find(link.tabTitle)?.name ?? null;
+    const same = find(link.tabTitle);
+    if (same) return same.name;
+  }
   if (table.templateKey === 'zones') return null;
   const farm = (FARM_TABS[table.templateKey ?? ''] ?? []).map(find).find(Boolean);
   return (find(tabNameOf(table)) ?? find(table.title) ?? farm)?.name ?? null;

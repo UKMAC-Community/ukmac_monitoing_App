@@ -41,7 +41,7 @@ interface Pick {
             <strong>Google sign-in isn't set up yet.</strong>
             It needs a Client ID from your Google Cloud project, once. The steps are in Settings.
           </div>
-          <a class="btn btn-secondary btn-sm" routerLink="/settings" (click)="closed.emit()">Open Settings</a>
+          <a class="btn btn-secondary btn-sm" [routerLink]="store.mac() ? ['/mac', store.mac()!.macId, 'settings'] : ['/settings']" (click)="closed.emit()">Open Settings</a>
         </div>
       } @else if (!google.signedIn()) {
         <div class="center">

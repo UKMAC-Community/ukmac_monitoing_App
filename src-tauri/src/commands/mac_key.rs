@@ -30,12 +30,8 @@ pub fn export_mac_key(db: State<'_, Db>, google: State<'_, GoogleState>, mac_id:
         crate::services::access::guard_mac(&conn, &google, mac_id)?;
         (build(&conn, mac_id)?, unlinked_with_rows(&conn, mac_id)?)
     };
-    Ok(MadeKey {
-        key: mac_key::encode(&file)?,
-        sheets: file.sheets.len(),
-        linked: file.sheets.iter().filter(|sheet| sheet.google_link.is_some()).count(),
-        empty_on_open,
-    })
+    let (sheets, linked) = (file.sheets.len(), file.sheets.iter().filter(|sheet| sheet.google_link.is_some()).count());
+    Ok(MadeKey { key: mac_key::encode(file)?, sheets, linked, empty_on_open })
 }
 
 /// Reads a key, once the signed-in account is shown to be able to open every sheet it points at.

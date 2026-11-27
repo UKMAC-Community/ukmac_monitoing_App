@@ -22,4 +22,26 @@ export class Shell {
     if (this.before !== null) this.collapsed.set(this.before);
     this.before = null;
   }
+
+  /** The Soft icon rail's bottom piece (notices, weather, AI chat, settings): shown, or closed down to its one button (kept on this computer). Separate from the sidebar's fold. */
+  readonly railHidden = signal(readRailHidden());
+
+  toggleRail() {
+    this.railHidden.update((hidden) => !hidden);
+    try {
+      localStorage.setItem(RAIL_KEY, this.railHidden() ? '1' : '0');
+    } catch {
+      // Storage off: it stays as chosen for as long as the app is open.
+    }
+  }
+}
+
+const RAIL_KEY = 'ukmac.rail.hidden';
+
+function readRailHidden(): boolean {
+  try {
+    return localStorage.getItem(RAIL_KEY) === '1';
+  } catch {
+    return false;
+  }
 }

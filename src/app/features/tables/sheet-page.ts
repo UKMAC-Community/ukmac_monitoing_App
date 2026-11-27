@@ -9,6 +9,7 @@ import { ColumnDialog } from './column-dialog';
 import { ColumnsPanel } from './columns-panel';
 import { ApplicationTable } from './application-table';
 import { applicationLayout, applicationPivot, withGaps, withoutColumns } from './application-view';
+import { buildZoneLayout } from '@shared/map/zone-layout';
 import { emptyColumnKeys } from './empty-columns';
 import { gapsFirst, hasGap, missingData } from './missing-data';
 import { GapRing } from '@shared/ui/gap-ring';
@@ -95,7 +96,8 @@ export class SheetPage {
     const sheet = this.sheet();
     return !!sheet && !!applicationLayout(sheet);
   });
-  readonly byApplication = signal(false);
+  /** A table of applications opens by application (a line for each plot, the applications along the top); the button goes back to a row for each record. */
+  readonly byApplication = signal(true);
   /** Seen by application now: the switch is on, and this table has the columns for it. */
   readonly applicationView = computed(() => this.byApplication() && this.canByApplication());
   setByApplication(on: boolean) {
@@ -254,6 +256,11 @@ export class SheetPage {
   }
 
   constructor() {
+    // This page is reused from one table to the next: each table opens by application (the last one's switch is not this one's).
+    effect(() => {
+      this.sheetId();
+      untracked(() => this.byApplication.set(true));
+    });
     // The top bar's pencil: this table's Google Sheet link (only a request made after this page opened counts).
     let seenLinkRequest = this.google.editLinkRequest();
     effect(() => {
@@ -322,14 +329,8 @@ export class SheetPage {
       upgraded.add(sheet.sheetId);
       untracked(() => void this.addTemplateColumns({ ask: false }));
     });
-    void this.api
-      .getSetting('sheet.kpiPanel')
-      .then((value) => this.panelHidden.set(value === 'hidden'))
-      .catch(() => undefined);
   }
 
-  /** The KPI panel over the rows folded away (kept for next time, for every table). */
-  readonly panelHidden = signal(false);
   readonly hasSummaries = computed(() => {
     const sheet = this.sheet();
     return !!sheet && dashboardOf(sheet).dashboard.summaries.length > 0;
@@ -341,11 +342,6 @@ export class SheetPage {
     const { dashboard } = dashboardOf(sheet);
     return dashboard.kpis.length > 0 || dashboard.summaries.length > 0;
   });
-
-  togglePanel() {
-    this.panelHidden.update((hidden) => !hidden);
-    void this.api.setSetting('sheet.kpiPanel', this.panelHidden() ? 'hidden' : 'shown').catch(() => undefined);
-  }
 
   setMode(mode: 'table' | 'dashboard' | 'sheet') {
     void this.router.navigate([], { queryParams: { view: mode === 'table' ? null : mode }, queryParamsHandling: 'merge', replaceUrl: true });
@@ -415,6 +411,17 @@ export class SheetPage {
     const pivot = all ? withoutColumns(all, this.leftOut()) : null;
     const gaps = this.gapColumns();
     return pivot && gaps ? withGaps(pivot, gaps) : pivot;
+  });
+
+  /** Each plot's zone, for the view by application: its name ("Zone A · 1") and the colour the Zone Map paints it. */
+  readonly plotZones = computed(() => {
+    const zones = this.store.sheets().find((sheet) => sheet.templateKey === 'zones') ?? null;
+    const out = new Map<string, { name: string; colour: string }>();
+    if (!this.applicationView()) return out;
+    for (const cell of buildZoneLayout(zones, null).cells) {
+      if (cell.plot && cell.section !== null) out.set(cell.plot.trim().toLowerCase(), { name: `Zone ${cell.zone} · ${cell.section}`, colour: cell.palette.bg });
+    }
+    return out;
   });
 
   /** The rows in the order chosen from a column's heading (as they are when none is). */
@@ -679,8 +686,19 @@ export class SheetPage {
 
   /** One click to see how a file's columns connect to this table's: the import opened on its Match step. */
   async seeConnections() {
+    if (!this.sheet() || this.busy()) return;
+    // Reading the Google Sheet takes a few seconds: the top bar's Columns button says so until the matching opens.
+    this.google.connectionsBusy.set(true);
+    try {
+      await this.openConnections();
+    } finally {
+      this.google.connectionsBusy.set(false);
+    }
+  }
+
+  private async openConnections() {
     const sheet = this.sheet();
-    if (!sheet || this.busy()) return;
+    if (!sheet) return;
     if (this.google.linkOf(sheet.sheetId)) return this.redefineGoogle(2);
     // The Google sheet and tab last used for this table, if there is one: no picking again.
     let saved: { spreadsheetId: string; tabTitle: string } | null = null;

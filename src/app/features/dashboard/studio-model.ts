@@ -41,9 +41,19 @@ export interface StudioVisual {
   /** A chart's line to itself, and the box with its total beside it. */
   wide?: boolean;
   total?: string;
+  /** Kept as the chart was made, not changed in the studio: zone numbers in their Zone Map colours, a stacked chart's total line. */
+  zoneColours?: boolean;
+  totalLine?: boolean;
+  /** A pie, donut or 3D pie with its labels in its slices (Format → Labels). */
+  labelsInside?: boolean;
   /** A table's second column to group by, inside each of its rows' first. */
   thenBy?: string;
   thenPart?: GroupPart;
+}
+
+/** The visuals whose labels can be written in their slices. */
+export function hasSlices(type: StudioType): boolean {
+  return type === 'pie' || type === 'pie3d' || type === 'donut';
 }
 
 export const STUDIO_TYPES: { type: StudioType; label: string; icon: string }[] = [
@@ -98,7 +108,7 @@ export function chipLabel(measure: SummaryMeasure, fields: readonly StudioField[
 export function wellNames(type: StudioType): { axis: string | null; values: string } {
   if (type === 'card') return { axis: null, values: 'Fields' };
   if (type === 'gauge') return { axis: null, values: 'Value' };
-  if (type === 'pie' || type === 'donut' || type === 'polar') return { axis: 'Legend', values: 'Values' };
+  if (type === 'pie' || type === 'pie3d' || type === 'donut' || type === 'polar') return { axis: 'Legend', values: 'Values' };
   if (type === 'treemap') return { axis: 'Group', values: 'Values' };
   if (type === 'funnel') return { axis: 'Stage', values: 'Values' };
   if (type === 'radar') return { axis: 'Category', values: 'Y-axis' };
@@ -151,6 +161,9 @@ export function visualsOf(board: Dashboard): StudioVisual[] {
       ...(kpi.timeline ? { timeline: true } : {}),
       ...(kpi.wide ? { wide: true } : {}),
       ...(kpi.total ? { total: kpi.total } : {}),
+      ...(kpi.zoneColours ? { zoneColours: true } : {}),
+      ...(kpi.totalLine ? { totalLine: true } : {}),
+      ...(kpi.labelsInside ? { labelsInside: true } : {}),
     })),
     ...board.summaries.map<StudioVisual>((summary) => ({
       id: summary.id,
@@ -190,6 +203,10 @@ export function boardOf(visuals: readonly StudioVisual[]): Dashboard {
           // It stays a timeline while it is a column (or stacked column) chart of the same dates.
           ...(visual.wide ? { wide: true } : {}),
           ...(visual.total ? { total: visual.total } : {}),
+          // Saving the board keeps what the studio doesn't change: a chart of zone numbers stays in its zones' colours.
+          ...(visual.zoneColours ? { zoneColours: true } : {}),
+          ...(visual.totalLine && visual.type === 'stacked' ? { totalLine: true } : {}),
+          ...(visual.labelsInside && hasSlices(visual.type) ? { labelsInside: true } : {}),
           ...(visual.timeline && (visual.type === 'column' || visual.type === 'stacked') && visual.part === 'value' ? { timeline: true } : {}),
           ...(visual.views?.length && visual.views[0].groupBy === visual.axis && visual.views[0].groupPart === visual.part ? { views: visual.views } : {}),
         };

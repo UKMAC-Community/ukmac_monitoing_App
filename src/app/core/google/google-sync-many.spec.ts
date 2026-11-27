@@ -120,4 +120,70 @@ describe('reading several tables of one Google Sheet', () => {
     expect(written[8]).toEqual([['dd/mm', 'text'], ['01/07', 'one'], ['02/07', 'two']]);
     expect(written[9]).toEqual(written[8]);
   });
+  it("follows a table's tab when it is gone and the sheet has the one the farm calls it now (Fungicide became Pesticide)", async () => {
+    const Excel = await loadExcel();
+    const book = new Excel.Workbook();
+    const tab = book.addWorksheet('Pesticide');
+    tab.addRow(['block', 'zone', 'round_no', 'target']);
+    tab.addRow(['A49', 'ZONE1', 1, 'Aphids']);
+    tab.addRow(['A49', 'ZONE1', 2, 'Leaf spot']);
+    book.addWorksheet('Fertilizer').addRow(['block']);
+    const bytes = (await book.xlsx.writeBuffer()) as ArrayBuffer;
+    const pesticides = makeSheet(
+      9,
+      'Pesticides',
+      [
+        { key: 'c2', name: 'Zone', type: 'text', aliases: ['Zone plot', 'zone_plot', 'Block', 'block'] },
+        { key: 'c5', name: 'Application', type: 'text', aliases: ['round_no'] },
+        { key: 'c6', name: 'Disease', type: 'text', aliases: ['target'] },
+      ],
+      [],
+      'pesticides',
+    );
+    const link: GoogleLink = {
+      linkId: 9,
+      sheetId: 9,
+      macId: 1,
+      macName: 'Pursat',
+      tableTitle: 'Pesticides',
+      spreadsheetId: 'farm',
+      spreadsheetTitle: 'Farm',
+      tabTitle: 'Fungicide',
+      // The tab's zone (ZONE1) is left out, so its block fills the plot.
+      headerMap: { zone_plot: 'c2', zone: '' },
+      lastSyncedAt: null,
+      lastRowCount: 0,
+      layout: null,
+    };
+    const saved: { tabTitle: string; headerMap: Record<string, string>; layout?: unknown }[] = [];
+    let written: Record<string, string>[] = [];
+    const api = {
+      googleDownload: async () => bytes,
+      getWorkbook: async () => ({ mac: makeMac(), sheets: [pesticides] }),
+      saveGoogleLink: async (input: { tabTitle: string; headerMap: Record<string, string>; layout?: unknown }) => {
+        saved.push(input);
+        return { ...link, ...input };
+      },
+      addRows: async (_: number, rows: Record<string, string>[]) => {
+        written = rows;
+        return [];
+      },
+      googleLinkSynced: async () => ({ ...link, tabTitle: 'Pesticide' }),
+      listMacs: async () => [],
+      getSetting: async () => null,
+    };
+    TestBed.configureTestingModule({ providers: [{ provide: Api, useValue: api }] });
+    const google = TestBed.inject(Google);
+    google.links.set([link]);
+
+    const results = await google.syncMany([9]);
+    expect(results.get(9)).not.toBeInstanceOf(Error);
+    expect(saved).toEqual([expect.objectContaining({ tabTitle: 'Pesticide', headerMap: { zone_plot: 'c2', zone: '' }, layout: null })]);
+    expect(google.linkOf(9)?.tabTitle).toBe('Pesticide');
+    expect(written.map((row) => [row['c2'], row['c5'], row['c6']])).toEqual([
+      ['A49', '1', 'Aphids'],
+      ['A49', '2', 'Leaf spot'],
+    ]);
+  });
 });
+

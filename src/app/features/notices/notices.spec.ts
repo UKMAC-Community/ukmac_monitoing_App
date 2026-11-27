@@ -1,5 +1,5 @@
 import type { GoogleLink, SheetWithRows } from '@core/models';
-import { noticeCount, notices, type NoticeInput } from './notices';
+import { allNotices, byImportance, IMPORTANCE, IMPORTANCE_LEVELS, noticeCount, notices, type NoticeInput } from './notices';
 
 const base: NoticeInput = {
   macId: 1,
@@ -54,5 +54,53 @@ describe('notices', () => {
   it('keeps a failed table out of the "not read" list so it is told once', () => {
     const list = notices({ ...base, sheets: [sheet(2, 'Pruning')], links: [link(2, null)], failures: new Map([[2, 'Offline']]) });
     expect(list.map((item) => item.id)).toEqual(['sync-failed']);
+  });
+
+  it('puts a failure (High) first, then what needs a look (Medium), then news (Low), keeping the order within a level', () => {
+    const list = byImportance(
+      notices({
+        ...base,
+        sheets: [sheet(1, 'Batch'), sheet(5, 'Harvest')],
+        links: [link(1, null)],
+        failures: new Map([[5, 'No access']]),
+        update: { offered: '0.4.0', installed: null, screens: '0.4.1' },
+      }),
+    );
+    expect(list.map((item) => item.id)).toEqual(['sync-failed', 'update', 'sync-old', 'screens']);
+    expect(list.map((item) => IMPORTANCE[item.tone].label)).toEqual(['High', 'Medium', 'Medium', 'Low']);
+  });
+
+  it('names the levels most important first', () => {
+    expect(IMPORTANCE_LEVELS.map((level) => level.key)).toEqual(['high', 'medium', 'low']);
+  });
+});
+
+describe('allNotices', () => {
+  const { macId: _macId, sheets: _sheets, ...rest } = base;
+  const failures = new Map([
+    [5, 'No access'],
+    [9, 'Not found'],
+  ]);
+
+  it("lists every MAC's, each named with its MAC, and the update once", () => {
+    const list = allNotices({
+      ...rest,
+      failures,
+      openMacId: null,
+      update: { offered: '0.5.0', installed: null, screens: null },
+      macs: [
+        { macId: 1, macCode: 'MAC-001', macName: 'One', sheets: [sheet(5, 'Harvest')] },
+        { macId: 2, macCode: 'MAC-002', macName: 'Two', sheets: [sheet(9, 'Batch')] },
+      ],
+    });
+    expect(list.map((item) => item.id)).toEqual(['update', '1:sync-failed', '2:sync-failed']);
+    expect(list[0].mac).toBeUndefined();
+    expect(list[1]).toMatchObject({ mac: { macId: 1, code: 'MAC-001' }, detail: 'Harvest (No access)' });
+    expect(list[2]).toMatchObject({ mac: { macId: 2, code: 'MAC-002' }, detail: 'Batch (Not found)' });
+  });
+
+  it('opens Settings inside the open MAC for the update', () => {
+    const list = allNotices({ ...rest, openMacId: 2, macs: [], update: { offered: '0.5.0', installed: null, screens: null } });
+    expect(list[0].link).toEqual(['/mac', 2, 'settings']);
   });
 });

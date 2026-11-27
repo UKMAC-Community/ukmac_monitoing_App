@@ -87,7 +87,7 @@ fn in_box(columns: Vec<Column>, box_name: &str) -> Vec<Column> {
         .collect()
 }
 
-const ZONE_SOURCE: &str = "'Zones'[Plot]";
+pub(crate) const ZONE_SOURCE: &str = "'Zones'[Plot]";
 const VARIETY_SOURCE: &str = "'Batch'[Variety name]";
 const BATCH_SOURCE: &str = "'Batch'[Batch number]";
 
@@ -610,24 +610,29 @@ fn nursery_columns() -> Vec<Column> {
 fn zone_record_columns() -> Vec<Column> {
     vec![
         // The nursery batch comes first, after the row's ID, then its variety; then the zone number and the plot.
-        link("Nursery batch", BATCH_SOURCE),
-        link("Plant type", VARIETY_SOURCE),
+        // The names the farm sheet's own headers call them by are theirs too, so a tab is matched without anyone pointing at it.
+        also_called(link("Nursery batch", BATCH_SOURCE), &["Seedling batch"]),
+        also_called(link("Plant type", VARIETY_SOURCE), &["Chili variety"]),
         // The plot's zone number, read from Zones (never typed): the group the farm adds its plots up by.
         formula(
             "Zone number",
             r#"=IF([Zone plot]="","",LOOKUP('Zones'[Zone number],'Zones'[Plot],[Zone plot],""))"#,
         ),
-        required(link("Zone plot", ZONE_SOURCE)),
-        required(date("Record date")),
-        number("Day number"),
+        also_called(required(link("Zone plot", ZONE_SOURCE)), &["Block #"]),
+        also_called(required(date("Record date")), &["Planting date"]),
+        also_called(number("Day number"), &["Date #"]),
         // Over their columns as the farm sheet's header has them (its two-line header), the words only.
-        in_group(number("Plant count"), "Total chili plants planted"),
-        in_group(date("Replant date"), "Replanting plants"),
-        in_group(number("Replant count"), "Replanting plants"),
-        in_group(number("Dead plant"), "Plant dead after planting"),
+        in_group(also_called(number("Plant count"), &["Total chili plants planted › number"]), "Total chili plants planted"),
+        in_group(also_called(date("Replant date"), &["Replanting plants › Date"]), "Replanting plants"),
+        in_group(also_called(number("Replant count"), &["Replanting plants › Plant No"]), "Replanting plants"),
+        // The sheet spells "planting" wrong in this header ("palnting"); both are read.
+        in_group(
+            also_called(number("Dead plant"), &["Plant dead after palnting › #", "Plant dead after planting › #"]),
+            "Plant dead after planting",
+        ),
         // The status is the last thing said about the record, just before its note.
         text("Status"),
-        text("Note"),
+        also_called(text("Note"), &["Others"]),
     ]
 }
 
@@ -700,32 +705,75 @@ fn pruning_columns() -> Vec<Column> {
     ]
 }
 
-/// Pesticides, read from the Google Sheet's Fungicide tab, a row per application (a skipped one is a row with only its plot
-/// and round): zone_plot, application_round, target_fungi, date_applied, active_ingredient, dosage, each column named as the
-/// farm says it and answering to the tab's own name. The dose keeps its unit (2 g/L, 1 ml/L), so it is text.
+/// Pesticides, read from the Google Sheet's spraying tab. Before, the Fungicide tab, a row per application (a skipped one is a row
+/// with only its plot and round): zone_plot, application_round, target_fungi, date_applied, active_ingredients, dosage ("2 g/L").
+/// Now the Pesticide tab, a row per spray: spray_id, block (the plot), zone (the zone's name: the plot's, so left out), caretaker,
+/// program, round_no, applied_date, target, active_ingredient, ingredient_type, dosage_qty, dosage_unit, dosage_std, std_unit,
+/// situation, situation_group_id and status. Either way each column is named as the farm says it and answers to the tab's own
+/// name, so Sync fills them instead of adding new ones. The dose is text (2.5, or 2 g/L on the old tab), its unit beside it.
 fn pesticide_columns() -> Vec<Column> {
     vec![
-        sheet_zone(),
-        also_called(text("Application"), &["Application round", "application_round"]),
-        also_called(text("Disease"), &["Target fungi", "target_fungi", "target_fungus", "target_disease"]),
-        sheet_date(),
+        // The tab's `block` is the plot. Its `zone` (ZONE1) is the zone's name, the plot's group, worked out from Zones when it is
+        // wanted: a link leaves that header out (upgrade step 8), since it is this column's own name.
+        also_called(link("Zone", ZONE_SOURCE), &["Zone plot", "zone_plot", "Block", "block"]),
+        also_called(text("Application"), &["Application round", "application_round", "Round no", "round_no"]),
+        also_called(text("Disease"), &["Target fungi", "target_fungi", "target_fungus", "target_disease", "Target", "target"]),
+        // The day planned and the day it was done (the tab's planned_date and actual_date), and how many days late it was.
+        also_called(date("Planned date"), &["Plan date", "plan_date", "planned_date"]),
+        also_called(date("Date"), &["Date applied", "date_applied", "Actual date", "actual_date", "Applied date", "applied_date"]),
+        also_called(number("Days late"), &["days_late"]),
         also_called(text("Chemical"), &["Active ingredient", "active_ingredient", "Active ingredients", "active_ingredients"]),
-        also_called(text("Dose"), &["Dosage", "dosage"]),
+        also_called(text("Dose"), &["Dosage", "dosage", "Dosage qty", "dosage_qty"]),
+        also_called(text("Unit"), &["Dosage unit", "dosage_unit"]),
+        also_called(text("Ingredient type"), &["ingredient_type"]),
+        also_called(number("Dose std"), &["Dosage std", "dosage_std"]),
+        also_called(text("Std unit"), &["std_unit"]),
+        also_called(text("Program"), &["program"]),
+        also_called(text("Caretaker"), &["caretaker"]),
+        also_called(text("Situation"), &["situation"]),
+        also_called(text("Situation group"), &["Situation group id", "situation_group_id"]),
+        also_called(text("Status"), &["status"]),
+        // The tab's own number for the spray.
+        also_called(number("Spray"), &["Spray ID", "spray_id"]),
     ]
 }
 
-/// The Google Sheet's Fertilizer tab, a row per plot and round (all planned up front): zone_plot, application_round, applied
-/// (TRUE/FALSE: whether the round was given), fertilizer_type, quantity. Fertigation is read from it, each column named as the
-/// farm says it and answering to the tab's own name, so Sync fills them instead of adding new ones. The tab has no day: Date
-/// stays for a sheet that has one.
+/// The Google Sheet's Fertilizer tab. Since 2026-11-26 it is a row for each fertilizer of a plot's round (all planned up
+/// front): item_id, record_id (the plot's round), block, application_no, component, planned_qty, planned_unit, applied_qty,
+/// applied_unit, planned_qty_std, applied_qty_std (both in std_unit: grams as kg), std_unit and item_status (Applied, Upcoming,
+/// Missed, Skipped). Before, it was a row per plot and round: zone_plot, application_round, applied (TRUE/FALSE: whether the
+/// round was given), fertilizer_type, quantity. Fertigation is read from either, each column named as the farm says it and
+/// answering to the tab's own name, so Sync fills them instead of adding new ones: the block is the Zone, the component the
+/// Fertilizer, what was applied the Quantity. The tab has no day: Date stays for a sheet that has one, as Applied does for a
+/// tab that still ticks its rounds.
 fn fertigation_columns() -> Vec<Column> {
+    let amount = |name: &str| between(number(name), Some(0.0), None);
     vec![
+        also_called(date("Planned date"), &["Plan date", "plan_date", "planned_date"]),
         sheet_date(),
-        sheet_zone(),
-        also_called(text("Application"), &["Application round", "application_round"]),
+        also_called(link("Zone", ZONE_SOURCE), &["Zone plot", "zone_plot", "Block", "block"]),
+        also_called(text("Application"), &["Application round", "application_round", "Application no", "application_no"]),
         col("Applied", "yesno"),
-        also_called(text("Fertilizer"), &["Fertilizer type", "fertilizer_type", "Mix"]),
-        also_called(between(number("Quantity"), Some(0.0), None), &["quantity", "Dose"]),
+        also_called(text("Fertilizer"), &["Fertilizer type", "fertilizer_type", "Mix", "Component", "component"]),
+        also_called(amount("Planned quantity"), &["Planned qty", "planned_qty"]),
+        also_called(text("Planned unit"), &["planned_unit"]),
+        also_called(amount("Quantity"), &["quantity", "Dose", "Applied quantity", "Applied qty", "applied_qty"]),
+        also_called(text("Unit"), &["Applied unit", "applied_unit"]),
+        also_called(amount("Planned std"), &["Planned qty std", "planned_qty_std"]),
+        also_called(amount("Applied std"), &["Applied qty std", "applied_qty_std"]),
+        also_called(text("Std unit"), &["std_unit"]),
+        also_called(text("Status"), &["Item status", "item_status", "Application status", "application_status"]),
+        also_called(number("Days late"), &["days_late"]),
+        // What the tab says of the plot's planting: its day, its nursery batch, who looks after it, the season and the site.
+        also_called(date("Planting date"), &["planting_date"]),
+        also_called(text("Batch"), &["batch"]),
+        also_called(text("Caretaker"), &["caretaker"]),
+        also_called(text("Season"), &["Season code", "season_code"]),
+        also_called(text("Site"), &["Site code", "site_code"]),
+        // The tab's own numbers for the row and for the plot's round it belongs to.
+        also_called(number("Item"), &["Item ID", "item_id"]),
+        also_called(number("Record"), &["Record ID", "record_id"]),
+        also_called(text("Note"), &["Noted", "Notes", "note"]),
     ]
 }
 
@@ -1019,6 +1067,36 @@ mod tests {
     }
 
     #[test]
+    fn pesticides_read_the_pesticide_tab_s_row_for_each_spray() {
+        // The Pesticide tab's header row, in its order. `zone` is the zone's name: it is the Zone column's own name, but `block`
+        // (the plot) comes first and fills it, and Sync leaves the second header for a column out.
+        let headers = [
+            "spray_id", "block", "caretaker", "program", "round_no", "applied_date", "target", "active_ingredient", "ingredient_type",
+            "dosage_qty", "dosage_unit", "dosage_std", "std_unit", "situation", "situation_group_id", "status",
+        ];
+        let filled: Vec<Vec<String>> = headers.iter().map(|header| filled_by("pesticides", header)).collect();
+        let want = [
+            "Spray", "Zone", "Caretaker", "Program", "Application", "Date", "Disease", "Chemical", "Ingredient type", "Dose", "Unit",
+            "Dose std", "Std unit", "Situation", "Situation group", "Status",
+        ];
+        assert_eq!(filled, want.iter().map(|name| vec![name.to_string()]).collect::<Vec<_>>());
+        // The tab's `zone` answers only to the Zone column, so it can never fill a column of its own.
+        assert_eq!(filled_by("pesticides", "zone"), ["Zone"]);
+        let sheet = chili_template().into_iter().find(|sheet| sheet.key == "pesticides").unwrap();
+        let type_of = |name: &str| sheet.columns.iter().find(|column| column.name == name).unwrap().col_type.clone();
+        // The dose keeps what the tab has (2.5, or 2 g/L on the old tab); the plot is a link to Zones.
+        assert_eq!((type_of("Dose").as_str(), type_of("Zone").as_str(), type_of("Dose std").as_str()), ("text", "link", "number"));
+        // No name is answered to by two columns.
+        let mut seen = std::collections::HashSet::new();
+        for column in &sheet.columns {
+            let own: std::collections::HashSet<String> = std::iter::once(&column.name).chain(column.aliases.iter()).map(|name| name.to_lowercase()).collect();
+            for name in own {
+                assert!(seen.insert(name.clone()), "{name} twice");
+            }
+        }
+    }
+
+    #[test]
     fn fertigation_reads_the_fertilizer_tab_column_by_column() {
         let headers = ["zone_plot", "application_round", "applied", "fertilizer_type", "quantity"];
         let filled: Vec<Vec<String>> = headers.iter().map(|header| filled_by("fertigation", header)).collect();
@@ -1033,6 +1111,37 @@ mod tests {
         let sheet = chili_template().into_iter().find(|sheet| sheet.key == "fertigation").unwrap();
         let applied = sheet.columns.iter().find(|column| column.name == "Applied").unwrap();
         assert_eq!(applied.col_type, "yesno");
+    }
+
+    #[test]
+    fn fertigation_reads_the_fertilizer_tab_s_row_for_each_fertilizer() {
+        // The tab as it is since 2026-11-26: a row for each fertilizer of a plot's round.
+        let headers = [
+            "item_id", "record_id", "block", "application_no", "component", "planned_qty", "planned_unit", "applied_qty", "applied_unit",
+            "planned_qty_std", "applied_qty_std", "std_unit", "item_status",
+        ];
+        let filled: Vec<Vec<String>> = headers.iter().map(|header| filled_by("fertigation", header)).collect();
+        let want = [
+            "Item", "Record", "Zone", "Application", "Fertilizer", "Planned quantity", "Planned unit", "Quantity", "Unit", "Planned std",
+            "Applied std", "Std unit", "Status",
+        ];
+        assert_eq!(filled, want.iter().map(|name| vec![name.to_string()]).collect::<Vec<_>>());
+        let sheet = chili_template().into_iter().find(|sheet| sheet.key == "fertigation").unwrap();
+        let type_of = |name: &str| sheet.columns.iter().find(|column| column.name == name).unwrap().col_type.clone();
+        // The amounts are numbers (the tab shows some of them as dates by mistake: the reader gives the number under them).
+        for name in ["Planned quantity", "Quantity", "Planned std", "Applied std"] {
+            assert_eq!(type_of(name), "number", "{name}");
+        }
+        // The plot is a link to Zones, as every other log's; the status is the tab's own word.
+        assert_eq!((type_of("Zone").as_str(), type_of("Status").as_str()), ("link", "text"));
+        // No name is answered to by two columns.
+        let mut seen = std::collections::HashSet::new();
+        for column in &sheet.columns {
+            let own: std::collections::HashSet<String> = std::iter::once(&column.name).chain(column.aliases.iter()).map(|name| name.to_lowercase()).collect();
+            for name in own {
+                assert!(seen.insert(name.clone()), "{name} twice");
+            }
+        }
     }
 
     #[test]

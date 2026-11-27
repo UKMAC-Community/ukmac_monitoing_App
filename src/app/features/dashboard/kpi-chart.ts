@@ -48,6 +48,9 @@ function dayNames(points: readonly ChartPoint[]): string[] {
   });
 }
 
+/** The bars a bar chart shows before the rest fold into one row. */
+const BAR_TOP = 5;
+
 /** A nice round top for an axis: 1, 2, 2.5 or 5 × a power of ten. */
 function niceMax(value: number) {
   if (value <= 0) return 1;
@@ -55,6 +58,59 @@ function niceMax(value: number) {
   const step = [1, 2, 2.5, 5, 10].find((n) => n * power >= value)!;
   const rounded = step * power;
   return Number.isFinite(rounded) ? rounded : value;
+}
+
+/**
+ * A value axis from 0 to just over `max`: about four steps, each 1, 2, 2.5 or 5 times a power of ten, so the lines read 0, 10K, 20K, 30K
+ * (not 0, 12,500, 25,000, 37,500, 50,000 for a largest value of 26,445), and the top is the first step at or over the largest value.
+ */
+export function axisScale(max: number): { top: number; ticks: number[] } {
+  if (!(max > 0) || !Number.isFinite(max)) return { top: 1, ticks: [0, 0.25, 0.5, 0.75, 1] };
+  const rough = max / 4;
+  const power = 10 ** Math.floor(Math.log10(rough));
+  // From 1 to 10 a step stays a whole number (0, 2, 4 … 10), so every line is written exactly: 2.5 steps were shown rounded (0, 3, 5, 8, 10).
+  const step =
+    power === 1
+      ? [1, 2, 5, 10].find((candidate) => Math.ceil(max / candidate - 1e-9) <= 6)!
+      : [1, 2, 2.5, 5, 10].map((m) => m * power).find((candidate) => candidate >= rough * (1 - 1e-9))!;
+  const count = Math.max(1, Math.ceil(max / step - 1e-9));
+  // Each tick worked out from its count (not added up step by step), rounded clear of float dust: 0.1 × 3 is 0.3.
+  const ticks = Array.from({ length: count + 1 }, (_, index) => Number((index * step).toPrecision(12)));
+  return { top: ticks[count], ticks };
+}
+
+/** A number written short: 200K, 91.5K, 1.2M (`digits` after the point at most); its whole value is in the tip. */
+export function compactNumber(value: number, digits = 1): string {
+  return new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: digits }).format(value);
+}
+
+/** A value axis's label: short (50K, 1.5M) from 10,000 up, so the numbers stay narrow; smaller ones as they are. */
+function tickLabel(value: number, top: number): string {
+  return top >= 10_000 ? compactNumber(value) : formatNumber(value, top < 4 ? 2 : 0);
+}
+
+/** About how wide a column's value label is (11px, bold, figures of one width), in pixels. */
+export function valueWidth(text: string): number {
+  let width = 0;
+  for (const char of text) width += /\d/.test(char) ? 6.6 : /[.,]/.test(char) ? 3.2 : 7.4;
+  return width;
+}
+
+/**
+ * The value labels over a chart's columns, `slot` apart, each at its column's top `ys` (NaN: a column with no label): written in full
+ * when no two neighbours' labels meet (side by side at about the same height); else all of them short (91.5K), or shorter (92K); or null
+ * when even those meet, the tip still telling each. One way for the whole chart, so the numbers read alike.
+ */
+export function valueLabels(values: readonly number[], ys: readonly number[], slot: number, full: (value: number) => string): string[] | null {
+  // Whole thousands only from 10,000 up (92K for 91,520); under that one place stays (2.6K, not 3K for 2,6xx).
+  const ways = [full, (value: number) => compactNumber(value, 1), (value: number) => compactNumber(value, value >= 10_000 ? 0 : 1)];
+  for (const way of ways) {
+    const texts = values.map(way);
+    const widths = texts.map(valueWidth);
+    const meet = texts.some((_, index) => index > 0 && Math.abs(ys[index] - ys[index - 1]) < 13 && (widths[index] + widths[index - 1]) / 2 + 4 > slot);
+    if (!meet && widths.every((width) => width <= slot * 2)) return texts;
+  }
+  return null;
 }
 
 function short(label: string, length: number) {
@@ -126,14 +182,36 @@ function squarify(items: { key?: string; label: string; value: number }[], w: nu
 
 /** The donut as drawn: a white disc, the ring on it (from `DONUT_IN` to `DONUT_OUT` of the disc's radius), its segments drawn with a stroke of `DONUT_ROUND` so their corners are round, and a gap between them. */
 export const DONUT_DISC = 0.97;
-/** The labelled donut's biggest radius (px), the room each side of it for its labels, and how far apart the labels of a side keep. */
+/** The labelled donut's biggest radius (px), the room each side of it for its labels, and how far apart the labels of a side keep (two lines each). */
 const RING_MAX = 150;
+/** With its labels in its slices, a pie takes the room the side labels had: drawn this big at most. */
+const RING_INSIDE_MAX = 175;
 const RING_LABELS = 150;
-const RING_GAP = 54;
+const RING_GAP = 36;
 export const DONUT_OUT = 0.88;
 export const DONUT_IN = 0.55;
 export const DONUT_ROUND = 0.1;
 const DONUT_GAP = 0.03;
+/** The 3D pie: how far it is tilted back (its height over its width, seen from above) and how deep it stands, in its radius. */
+export const PIE_TILT = 0.58;
+export const PIE_DEPTH = 0.18;
+
+/** A 3D pie slice's top, from angle `start` to `end` (radians), on the tilted unit circle. */
+export function tiltedTop(start: number, end: number): string {
+  const at = (angle: number) => `${Math.cos(angle).toFixed(4)} ${(Math.sin(angle) * PIE_TILT).toFixed(4)}`;
+  if (end - start >= Math.PI * 2 - 0.0001) {
+    return `M 1 0 A 1 ${PIE_TILT} 0 1 1 -1 0 A 1 ${PIE_TILT} 0 1 1 1 0 Z`;
+  }
+  return `M 0 0 L ${at(start)} A 1 ${PIE_TILT} 0 ${end - start > Math.PI ? 1 : 0} 1 ${at(end)} Z`;
+}
+
+/** A 3D pie slice's wall: the part of its edge that faces us (angles 0 to π, the front half), dropped by the pie's depth; none for a slice at the back. */
+export function tiltedWall(start: number, end: number): string {
+  const [a0, a1] = [Math.max(start, 0), Math.min(end, Math.PI)];
+  if (a1 <= a0) return '';
+  const at = (angle: number, drop = 0) => `${Math.cos(angle).toFixed(4)} ${(Math.sin(angle) * PIE_TILT + drop).toFixed(4)}`;
+  return `M ${at(a0)} A 1 ${PIE_TILT} 0 0 1 ${at(a1)} L ${at(a1, PIE_DEPTH)} A 1 ${PIE_TILT} 0 0 0 ${at(a0, PIE_DEPTH)} Z`;
+}
 
 /**
  * One segment of the donut ring, from angle `start` to `end` (radians), as a path in the unit circle: the sector pulled in by
@@ -157,7 +235,55 @@ export function ringPath(start: number, end: number): string {
   return `M ${at(outer, a0)} A ${outer} ${outer} 0 ${large} 1 ${at(outer, a1)} L ${at(inner, a1)} A ${inner} ${inner} 0 ${large} 0 ${at(inner, a0)} Z`;
 }
 
-/** A KPI chart, as Power BI draws its visuals: column, bar, line, pie or donut, in its colours. */
+/** How much of a slice's label is written in it: its name over its share and amount, its name over its share, its share, or nothing (the tip still tells). */
+export type InsideFit = 'full' | 'name' | 'share' | 'none';
+
+/** About how wide a line of the chart's writing is, in pixels, at this font size. */
+function textWidth(text: string, size: number): number {
+  return text.length * size * 0.58;
+}
+
+/**
+ * What of a slice's label fits in the slice, where it is written: `along` (px) from the middle, the slice `angle` wide (radians) about its
+ * `mid`, with `deep` (px) of slice in and out from there; a 3D pie's top is squashed up and down by `squash`. There the slice is about a
+ * strip `deep` long out from the middle and its chord wide across; the label, a level box, fits when it is no longer than the strip each
+ * way: a slice pointing up or down holds a wide label only if it is wide, one pointing sideways only if it is deep.
+ */
+export function insideFit(slice: { angle: number; mid: number; along: number; deep: number; squash: number }, name: string, figures: string, share: string): InsideFit {
+  const chord = (slice.angle >= Math.PI ? 2 : 2 * Math.sin(slice.angle / 2)) * slice.along;
+  const out = Math.abs(Math.cos(slice.mid));
+  const across = Math.abs(Math.sin(slice.mid));
+  const fits = (width: number, height: number) => {
+    // A 3D pie's top is flattened: the label is as tall again on the round top it is written on.
+    const tall = height / slice.squash;
+    return width * out + tall * across <= slice.deep && width * across + tall * out <= chord;
+  };
+  if (fits(Math.max(textWidth(name, 12), textWidth(figures, 11)) + 6, 32)) return 'full';
+  if (fits(Math.max(textWidth(name, 12), textWidth(share, 11)) + 6, 32)) return 'name';
+  if (fits(textWidth(share, 13) + 6, 17)) return 'share';
+  return 'none';
+}
+
+const FIT_RANK: Record<InsideFit, number> = { none: 0, share: 1, name: 2, full: 3 };
+
+/**
+ * Where in a slice its label is written (`at`, a share of the radius `r`) and how much of it fits there. A donut's goes in its ring; a pie's
+ * at 0.6 of the way out, or further out where the slice is wider if more of the label fits there (the room in and out shrinking towards the rim).
+ */
+export function insideSpot(visual: KpiVisual, r: number, angle: number, mid: number, squash: number, name: string, figures: string, share: string): { at: number; fit: InsideFit } {
+  if (visual === 'donut') {
+    const at = (DONUT_IN + DONUT_OUT) / 2;
+    return { at, fit: insideFit({ angle, mid, along: at * r, deep: (DONUT_OUT - DONUT_IN) * r, squash }, name, figures, share) };
+  }
+  let best = { at: 0.6, fit: 'none' as InsideFit };
+  for (const at of [0.6, 0.7, 0.78]) {
+    const fit = insideFit({ angle, mid, along: at * r, deep: 2 * Math.min(at - 0.2, 0.96 - at) * r, squash }, name, figures, share);
+    if (FIT_RANK[fit] > FIT_RANK[best.fit]) best = { at, fit };
+  }
+  return best;
+}
+
+/** A KPI chart, as Power BI draws its visuals: column, bar, line, pie, 3D pie or donut, in its colours. */
 @Component({
   selector: 'app-kpi-chart',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -182,32 +308,111 @@ export function ringPath(start: number, end: number): string {
       }
     } @else if (!points().length) {
       <p class="none">No rows to chart yet.</p>
-    } @else if (visual() === 'pie' && labelled()) {
-      <!-- A rounded donut with a gap between its segments, what it adds up to in its hole, and each segment's share and name on a dotted line to it. -->
+    } @else if (round() && labelled()) {
+      <!-- A pie, a donut or a 3D pie as big as the tile allows, each slice's label on a fine line to it: a dot in its colour and its name,
+           and under the name its share and amount. The donut says what it adds up to in its hole, the others under them. -->
       <svg class="pie" [attr.width]="width()" [attr.height]="ring().height" [attr.viewBox]="'0 0 ' + width() + ' ' + ring().height" role="img" [attr.aria-label]="label()">
         <g [attr.transform]="'translate(' + ring().cx + ' ' + ring().cy + ') scale(' + ring().r + ')'">
-          <circle class="donut-disc" r="0.97" fill="#fff" />
-          <g class="spin-in">
-            @for (item of ring().items; track item.label; let i = $index) {
-              <path class="mark pick slice" [class.lit]="lit(item.key)" [style.--dx]="cos(item.mid) * 0.045" [style.--dy]="sin(item.mid) * 0.045" [attr.d]="item.ring" [attr.fill]="sliceColour(item.label, i)" [attr.stroke]="sliceColour(item.label, i)" [attr.stroke-width]="ringRound" stroke-linejoin="round" [class.hit]="hit(item.key)" [class.dim]="dim(item.key)" (click)="choose(item, $event)" (mousemove)="showTip($event, item.label, [{ value: format(item.value) + ' · ' + item.share + '%' }])" (mouseleave)="hideTip()" />
+          @switch (visual()) {
+            @case ('donut') {
+              <!-- A rounded donut with a gap between its segments. -->
+              <circle class="donut-disc" r="0.97" fill="#fff" />
+              <g class="spin-in">
+                @for (item of ring().items; track item.label; let i = $index) {
+                  <path class="mark pick slice" [class.lit]="lit(item.key)" [style.--dx]="cos(item.mid) * 0.045" [style.--dy]="sin(item.mid) * 0.045" [attr.d]="item.ring" [attr.fill]="sliceColour(item.label, i)" [attr.stroke]="sliceColour(item.label, i)" [attr.stroke-width]="ringRound" stroke-linejoin="round" [class.hit]="hit(item.key)" [class.dim]="dim(item.key)" (click)="choose(item, $event)" (mousemove)="showTip($event, item.label, [{ value: format(item.value) + ' · ' + item.share + '%' }])" (mouseleave)="hideTip()" />
+                }
+              </g>
             }
-          </g>
+            @case ('pie3d') {
+              <!-- A pie tilted back, standing on its soft shadow: each slice's top, and its wall in a darker shade where it faces us. -->
+              <ellipse class="pie-shadow" cx="0" [attr.cy]="tilt + depth - 0.03" rx="0.9" [attr.ry]="tilt * 0.18" />
+              <g class="rise-in">
+                @for (item of ring().items; track item.label; let i = $index) {
+                  <g class="mark pick slice" [class.lit]="lit(item.key)" [style.--dx]="cos(item.mid) * 0.045" [style.--dy]="sin(item.mid) * 0.045 * tilt" [class.hit]="hit(item.key)" [class.dim]="dim(item.key)" (click)="choose(item, $event)" (mousemove)="showTip($event, item.label, [{ value: format(item.value) + ' · ' + item.share + '%' }])" (mouseleave)="hideTip()">
+                    @if (item.wall) {
+                      <path [attr.d]="item.wall" [style.fill]="wallColour(item.label, i)" [style.stroke]="wallColour(item.label, i)" stroke-width="0.004" stroke-linejoin="round" />
+                    }
+                    <path [attr.d]="item.top" [attr.fill]="sliceColour(item.label, i)" stroke="#fff" stroke-width="0.01" stroke-linejoin="round" />
+                  </g>
+                }
+              </g>
+            }
+            @default {
+              <!-- A full pie, its slices parted by a fine white line. -->
+              <circle class="donut-disc" r="1" fill="#fff" />
+              <g class="spin-in">
+                @for (item of ring().items; track item.label; let i = $index) {
+                  <path class="mark pick slice" [class.lit]="lit(item.key)" [style.--dx]="cos(item.mid) * 0.045" [style.--dy]="sin(item.mid) * 0.045" [attr.d]="item.path" [attr.fill]="sliceColour(item.label, i)" stroke="#fff" stroke-width="0.012" stroke-linejoin="round" [class.hit]="hit(item.key)" [class.dim]="dim(item.key)" (click)="choose(item, $event)" (mousemove)="showTip($event, item.label, [{ value: format(item.value) + ' · ' + item.share + '%' }])" (mouseleave)="hideTip()" />
+                }
+              </g>
+            }
+          }
         </g>
+        @if (inside()) {
+          <!-- Labels inside: each slice's name, and under it its share and amount, written in the slice; a slice with room for less says
+               less (its name and share, or its share), and one with no room for its name is named under the pie. -->
+          @for (item of ring().items; track item.label; let i = $index) {
+            @switch (item.fit) {
+              @case ('full') {
+                <text class="in-label late" text-anchor="middle" [attr.fill]="inkOf(item.label, i)" [class.dim]="dim(item.key)" [class.recede]="receded(item.label)">
+                  <tspan class="in-name" [attr.x]="item.spot.x" [attr.y]="item.spot.y - 3">{{ item.name }}</tspan>
+                  <tspan class="in-figures" [attr.x]="item.spot.x" [attr.y]="item.spot.y + 12"><tspan class="in-pct">{{ item.pct }}%</tspan> · {{ item.amount }}</tspan>
+                </text>
+              }
+              @case ('name') {
+                <text class="in-label late" text-anchor="middle" [attr.fill]="inkOf(item.label, i)" [class.dim]="dim(item.key)" [class.recede]="receded(item.label)">
+                  <tspan class="in-name" [attr.x]="item.spot.x" [attr.y]="item.spot.y - 3">{{ item.name }}</tspan>
+                  <tspan class="in-figures in-pct" [attr.x]="item.spot.x" [attr.y]="item.spot.y + 12">{{ item.pct }}%</tspan>
+                </text>
+              }
+              @case ('share') {
+                <text class="pie-percent late" [attr.x]="item.spot.x" [attr.y]="item.spot.y" text-anchor="middle" dominant-baseline="middle" [attr.fill]="inkOf(item.label, i)" [class.dim]="dim(item.key)" [class.recede]="receded(item.label)">{{ item.pct }}%</text>
+              }
+            }
+          }
+        } @else {
+        <!-- The share of each big slice, in it (a donut's ring is too thin for it). -->
+        @if (visual() !== 'donut') {
+          @for (item of ring().items; track item.label; let i = $index) {
+            @if (item.fraction >= 0.05) {
+              <text class="pie-percent late" [attr.x]="item.inside.x" [attr.y]="item.inside.y" text-anchor="middle" dominant-baseline="middle" [attr.fill]="inkOf(item.label, i)" [class.dim]="dim(item.key)" [class.recede]="receded(item.label)">{{ item.pct }}%</text>
+            }
+          }
+        }
         @for (item of ring().items; track item.label; let i = $index) {
           <g class="late" [class.hit]="hit(item.key)" [class.dim]="dim(item.key)" [class.recede]="receded(item.label)">
             <polyline class="ring-leader" [attr.points]="item.leader" fill="none" />
             <g (click)="choose(item, $event)" (mousemove)="showTip($event, item.label, [{ value: format(item.value) + ' · ' + item.share + '%' }])" (mouseleave)="hideTip()">
-              <text class="ring-pct" [attr.x]="item.text.x" [attr.y]="item.text.y" [attr.text-anchor]="item.text.anchor" [style.fill]="'color-mix(in srgb, ' + sliceColour(item.label, i) + ' 62%, #1d1d1f)'">{{ item.pct }}%</text>
-              <text class="ring-name" [attr.x]="item.text.x" [attr.y]="item.text.y + 17" [attr.text-anchor]="item.text.anchor">{{ item.name }}</text>
-              <text class="ring-amount" [attr.x]="item.text.x" [attr.y]="item.text.y + 31" [attr.text-anchor]="item.text.anchor">{{ item.amount }}</text>
+              <circle class="ring-key" [attr.cx]="item.dot.x" [attr.cy]="item.dot.y" r="3.5" [attr.fill]="sliceColour(item.label, i)" />
+              <text class="ring-name" [attr.x]="item.text.x" [attr.y]="item.text.y" [attr.text-anchor]="item.text.anchor">{{ item.name }}</text>
+              <text class="ring-figures" [attr.x]="item.text.x" [attr.y]="item.text.y + 15" [attr.text-anchor]="item.text.anchor"><tspan class="ring-pct">{{ item.pct }}%</tspan><tspan class="ring-sep" dx="5">·</tspan><tspan class="ring-amount" dx="5">{{ item.amount }}</tspan></text>
             </g>
           </g>
         }
-        <!-- What the segments add up to, in the hole. -->
-        <text class="donut-total" [attr.x]="ring().cx" [attr.y]="ring().cy + ring().r * 0.02" text-anchor="middle" [style.font-size.px]="ring().r * 0.2">{{ format(donutTotal()) }}</text>
-        <text class="donut-caption" [attr.x]="ring().cx" [attr.y]="ring().cy + ring().r * 0.2" text-anchor="middle" [style.font-size.px]="ring().r * 0.09">Total</text>
+        }
+        @if (visual() === 'donut') {
+          <!-- What the segments add up to, in the hole. -->
+          <text class="donut-total" [attr.x]="ring().cx" [attr.y]="ring().cy + ring().r * 0.02" text-anchor="middle" [style.font-size.px]="ring().r * 0.2">{{ format(donutTotal()) }}</text>
+          <text class="donut-caption" [attr.x]="ring().cx" [attr.y]="ring().cy + ring().r * 0.2" text-anchor="middle" [style.font-size.px]="ring().r * 0.09">Total</text>
+        } @else {
+          <!-- What the slices add up to, under the pie. -->
+          <text class="pie-total late" [attr.x]="ring().cx" [attr.y]="ring().totalY" text-anchor="middle"><tspan class="donut-caption">Total</tspan><tspan dx="6">{{ format(donutTotal()) }}</tspan></text>
+        }
       </svg>
-    } @else if (visual() === 'pie' || visual() === 'donut') {
+      @if (inside() && thinSlices().length) {
+        <!-- The slices with no room for their name in them, named under the pie. -->
+        <ul class="in-rest late" aria-label="Small slices">
+          @for (item of thinSlices(); track item.label) {
+            <li [class.hit]="hit(item.key)" [class.dim]="dim(item.key)" [class.recede]="receded(item.label)" (click)="choose(item, $event)">
+              <span class="dot" [style.background]="sliceColour(item.label, item.index)"></span>
+              <span class="in-rest-name">{{ item.name }}</span>
+              <b>{{ item.pct }}%</b>
+              <span class="in-amount">{{ item.amount }}</span>
+            </li>
+          }
+        </ul>
+      }
+    } @else if (visual() === 'pie' || visual() === 'donut' || visual() === 'pie3d') {
       <div class="round">
         <svg [attr.width]="pieSize" [attr.height]="pieSize" [attr.viewBox]="'0 0 ' + pieSize + ' ' + pieSize" role="img" [attr.aria-label]="label()">
           <g [attr.transform]="'translate(' + pieSize / 2 + ' ' + pieSize / 2 + ') scale(' + pieSize / 2 + ')'">
@@ -226,7 +431,7 @@ export function ringPath(start: number, end: number): string {
             <text class="donut-caption" [attr.x]="pieSize / 2" [attr.y]="pieSize / 2 + pieSize * 0.09" text-anchor="middle" [style.font-size.px]="pieSize * 0.058">Total</text>
           }
           <!-- The share of each big slice, in it (the small ones are in the list). -->
-          @if (visual() === 'pie') {
+          @if (visual() !== 'donut') {
             @for (slice of slices(); track slice.label; let i = $index) {
               @if (slice.fraction >= 0.07) {
                 <text class="pie-percent late" [attr.x]="pieSize / 2 + cos(slice.mid) * 0.68 * pieSize / 2" [attr.y]="pieSize / 2 + sin(slice.mid) * 0.68 * pieSize / 2" text-anchor="middle" dominant-baseline="middle" [attr.fill]="inkOf(slice.label, i)" [class.dim]="dim(slice.key)" [class.recede]="receded(slice.label)">{{ slice.share }}%</text>
@@ -276,7 +481,7 @@ export function ringPath(start: number, end: number): string {
                             </g>
                           </g>
                           @if (d.values) {
-                            <text class="value after" [style.--i]="i" [attr.x]="column.mid" [attr.y]="column.top - 5" text-anchor="middle">{{ format(column.total) }}</text>
+                            <text class="value after" [style.--i]="i" [attr.x]="column.mid" [attr.y]="column.top - 5" text-anchor="middle">{{ column.text }}</text>
                           }
                         </g>
                       }
@@ -292,9 +497,18 @@ export function ringPath(start: number, end: number): string {
               </ul>
             } @else { <p class="none">Nothing to stack yet.</p> }
           } @else if (stack(); as s) {
+            <!-- Modern stacks: each cause parted from the next by a thin gap, a soft gloss across the column, a faint dashed grid; the
+                 total over each stack, each cause's amount in the tip. -->
             <svg [attr.width]="width()" [attr.height]="height" role="img" [attr.aria-label]="label()">
+              <defs>
+                <linearGradient [attr.id]="uid + '-gloss'" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0" stop-color="#fff" stop-opacity="0.22" />
+                  <stop offset="0.6" stop-color="#fff" stop-opacity="0.04" />
+                  <stop offset="1" stop-color="#000" stop-opacity="0.05" />
+                </linearGradient>
+              </defs>
               @for (tick of s.ticks; track $index) {
-                <line class="grid" [attr.x1]="left" [attr.x2]="width() - 8" [attr.y1]="tick.y" [attr.y2]="tick.y" />
+                <line class="grid" [class.dash]="!$first" [attr.x1]="left" [attr.x2]="width() - 8" [attr.y1]="tick.y" [attr.y2]="tick.y" />
                 <text class="axis" [attr.x]="left - 6" [attr.y]="tick.y + 4" text-anchor="end">{{ tick.label }}</text>
               }
               @for (column of s.columns; track column.label; let ci = $index) {
@@ -309,16 +523,23 @@ export function ringPath(start: number, end: number): string {
                         <rect [attr.x]="column.x" [attr.y]="part.y" [attr.width]="column.w" [attr.height]="part.h" [attr.fill]="seriesColour(part.name, part.series)" />
                       }
                     }
+                    <rect class="gloss" [attr.x]="column.x" [attr.y]="column.top" [attr.width]="column.w" [attr.height]="column.foot - column.top" [attr.fill]="'url(#' + uid + '-gloss)'" />
+                    <!-- A thin gap under each part that has another under it (not under a sliver, which the gap would hide). -->
+                    @for (part of column.parts; track part.series) {
+                      @if (part.h >= 3 && part.y + part.h < column.foot - 0.5) {
+                        <line class="part-gap" [attr.x1]="column.x" [attr.x2]="column.x + column.w" [attr.y1]="part.y + part.h" [attr.y2]="part.y + part.h" />
+                      }
+                    }
                   </g>
                 </g>
-                <!-- Each part's amount, written in it when it is big enough to hold it. -->
+                <!-- Each part's amount, written in it when its column is wide enough to hold it (else in the tip). -->
                 @for (part of column.parts; track part.series) {
-                  @if (part.h >= 16 && column.w >= 34) {
-                    <text class="segment after" [style.--i]="ci" [attr.x]="column.x + column.w / 2" [attr.y]="part.y + part.h / 2" text-anchor="middle" dominant-baseline="middle">{{ format(part.value) }}</text>
+                  @if (part.text) {
+                    <text class="segment after" [style.--i]="ci" [attr.x]="column.x + column.w / 2" [attr.y]="part.y + part.h / 2" text-anchor="middle" dominant-baseline="middle">{{ part.text }}</text>
                   }
                 }
-                @if (column.w > 22) {
-                  <text class="value after" [style.--i]="ci" [attr.x]="column.x + column.w / 2" [attr.y]="column.top - 5" text-anchor="middle">{{ format(column.total) }}</text>
+                @if (column.text) {
+                  <text class="value after" [style.--i]="ci" [attr.x]="column.x + column.w / 2" [attr.y]="column.top - 5" text-anchor="middle">{{ column.text }}</text>
                 }
                 <text class="axis" [attr.x]="column.x + column.w / 2" [attr.y]="height - 8" text-anchor="middle">{{ column.short }}</text>
                 </g>
@@ -419,18 +640,18 @@ export function ringPath(start: number, end: number): string {
         }
         @case ('bar') {
           @if (barChart(); as b) {
-            <svg [attr.width]="width()" [attr.height]="b.height" role="img" [attr.aria-label]="label()">
+            <svg class="bar-soft" [attr.width]="width()" [attr.height]="b.height" role="img" [attr.aria-label]="label()">
               <!-- The scale under the bars, a line up from each tick, so a bar can be read against it as well as by its number. -->
               @for (tick of b.ticks; track $index) {
                 <line class="grid" [attr.x1]="tick.x" [attr.x2]="tick.x" y1="0" [attr.y2]="b.plot" />
                 <text class="axis" [attr.x]="tick.x" [attr.y]="b.plot + 16" text-anchor="middle">{{ tick.label }}</text>
               }
               @for (bar of b.rows; track bar.label; let i = $index) {
-                <g class="pick" [attr.transform]="'translate(0,' + (i * b.row) + ')'" [class.hit]="hit(bar.key)" [class.dim]="dim(bar.key)" (click)="choose(bar, $event)" (mousemove)="showTip($event, bar.label, [{ value: format(bar.value) }, { name: 'Share', value: bar.share + '%' }])" (mouseleave)="hideTip()">
+                <g class="pick" [attr.transform]="'translate(0,' + (i * b.row) + ')'" [class.hit]="hit(bar.key)" [class.dim]="dim(bar.key)" (click)="bar.others || choose(bar, $event)" (mousemove)="showTip($event, bar.label, [{ value: format(bar.value) }, { name: 'Share', value: bar.share + '%' }])" (mouseleave)="hideTip()">
                   <!-- The whole row answers the pointer, so a short bar is as easy to hover as a long one. -->
                   <rect class="slot" x="0" y="0" [attr.width]="width()" [attr.height]="b.row" />
                   <text class="axis name" [attr.x]="b.left - 10" [attr.y]="b.row / 2 + 4" text-anchor="end">{{ bar.name }}</text>
-                  <path class="grow-x mark" [style.--i]="i" [attr.d]="rightRound(b.left, (b.row - b.thick) / 2, bar.size, b.thick)" [attr.fill]="zoneColour(bar.label)" />
+                  <path class="grow-x mark" [style.--i]="i" [attr.d]="rightRound(b.left, (b.row - b.thick) / 2, bar.size, b.thick)" [attr.fill]="bar.others ? 'rgba(60, 60, 67, 0.28)' : zoneColours() ? zoneColour(bar.label) : colour(i)" />
                   <text class="value after" [style.--i]="i" [attr.x]="b.left + bar.size + 8" [attr.y]="b.row / 2 + 4">{{ format(bar.value) }}<tspan class="share" dx="6">{{ bar.share }}%</tspan></text>
                 </g>
               }
@@ -564,7 +785,7 @@ export function ringPath(start: number, end: number): string {
                     @if (!column.empty) {
                       <path class="grow-y mark pick" [style.--i]="i" [attr.d]="topRound(column.x, column.y, column.w, column.h)" [attr.fill]="colour(0)" [class.hit]="hit(column.key)" [class.dim]="dim(column.key)" (click)="choose(column, $event)" (mousemove)="showTip($event, column.label, [{ value: format(column.value) }])" (mouseleave)="hideTip()" />
                       @if (days().values) {
-                        <text class="value after" [style.--i]="i" [attr.x]="column.mid" [attr.y]="column.y - 5" text-anchor="middle">{{ format(column.value) }}</text>
+                        <text class="value after" [style.--i]="i" [attr.x]="column.mid" [attr.y]="column.y - 5" text-anchor="middle">{{ column.text }}</text>
                       }
                     }
                     <text class="axis" [attr.x]="fit() && i === 0 ? column.x : column.mid" [attr.y]="height - 8" [attr.text-anchor]="fit() && i === 0 ? 'start' : 'middle'">{{ column.name }}</text>
@@ -573,21 +794,44 @@ export function ringPath(start: number, end: number): string {
               </div>
             </div>
           } @else {
+            <!-- Modern columns: a soft light down each column, its amount in its top (over it when it is too short), a faint dashed grid,
+                 a dashed Average line, and the biggest group in full colour, the others a touch lighter. -->
             <svg [attr.width]="width()" [attr.height]="height" role="img" [attr.aria-label]="label()">
+              <defs>
+                <linearGradient [attr.id]="uid + '-sheen'" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#fff" stop-opacity="0.32" />
+                  <stop offset="0.55" stop-color="#fff" stop-opacity="0.06" />
+                  <stop offset="1" stop-color="#fff" stop-opacity="0" />
+                </linearGradient>
+              </defs>
               @for (tick of ticks(); track $index) {
-                <line class="grid" [attr.x1]="left" [attr.x2]="width() - 8" [attr.y1]="tick.y" [attr.y2]="tick.y" />
+                <line class="grid" [class.dash]="!$first" [attr.x1]="left" [attr.x2]="width() - 8" [attr.y1]="tick.y" [attr.y2]="tick.y" />
                 <text class="axis" [attr.x]="left - 6" [attr.y]="tick.y + 4" text-anchor="end">{{ tick.label }}</text>
               }
               @for (column of columns(); track column.label; let i = $index) {
                 <g class="pick" (mousemove)="showTip($event, column.label, [{ value: format(column.value) }])" (mouseleave)="hideTip()">
                   <!-- The whole slot answers the pointer, so a short bar (or its name) is as easy to hover as a tall one. -->
                   <path class="slot" [attr.d]="slot(column.x, column.w)" />
-                  <path class="grow-y mark" [style.--i]="i" [attr.d]="topRound(column.x, column.y, column.w, column.h)" [attr.fill]="zoneColour(column.label)" [class.hit]="hit(column.key)" [class.dim]="dim(column.key)" (click)="choose(column, $event)" />
-                  @if (column.w > 22) {
-                    <text class="value after" [style.--i]="i" [attr.x]="column.x + column.w / 2" [attr.y]="column.y - 5" text-anchor="middle">{{ format(column.value) }}</text>
-                  }
+                  <path class="grow-y mark" [class.soft]="!column.peak" [style.--i]="i" [attr.d]="topRound(column.x, column.y, column.w, column.h)" [attr.fill]="zoneColour(column.label)" [class.hit]="hit(column.key)" [class.dim]="dim(column.key)" (click)="choose(column, $event)" />
+                  <path class="grow-y sheen" [style.--i]="i" [attr.d]="topRound(column.x, column.y, column.w, column.h)" [attr.fill]="'url(#' + uid + '-sheen)'" />
                   <text class="axis" [attr.x]="column.x + column.w / 2" [attr.y]="height - 8" text-anchor="middle">{{ column.short }}</text>
                 </g>
+              }
+              <!-- The Average over the columns, and the amounts over it, so the line never crosses out a number. -->
+              @if (average(); as avg) {
+                <g class="avg after" [style.--i]="columns().length">
+                  <line class="avg-line" [attr.x1]="left" [attr.x2]="width() - 8" [attr.y1]="avg.y" [attr.y2]="avg.y" />
+                  <text class="avg-text" [attr.x]="width() - 10" [attr.y]="avg.y - 5" text-anchor="end">Avg {{ avg.text }}</text>
+                </g>
+              }
+              @for (column of columns(); track column.label; let i = $index) {
+                @if (column.text) {
+                  @if (column.inside) {
+                    <text class="value in after" [style.--i]="i" [style.fill]="column.ink" [attr.x]="column.x + column.w / 2" [attr.y]="column.y + 15" text-anchor="middle">{{ column.text }}</text>
+                  } @else {
+                    <text class="value over after" [style.--i]="i" [attr.x]="column.x + column.w / 2" [attr.y]="column.y - 5" text-anchor="middle">{{ column.text }}</text>
+                  }
+                }
               }
             </svg>
           }
@@ -635,6 +879,7 @@ export function ringPath(start: number, end: number): string {
       .after { animation: chart-fade 320ms ease-out backwards; animation-delay: calc(min(var(--i, 0), 14) * 35ms + 420ms); }
       .late { animation: chart-fade 360ms ease-out 520ms backwards; }
       .spin-in { transform-origin: 0 0; animation: chart-spin 700ms cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+      .rise-in { transform-origin: 0 0; animation: chart-rise 700ms cubic-bezier(0.22, 1, 0.36, 1) backwards; }
       .grow-out { animation: chart-grow-out 700ms cubic-bezier(0.22, 1, 0.36, 1) backwards; }
       .area-in { animation: chart-fade 700ms ease-out 200ms backwards; }
       .draw-line { stroke-dasharray: calc(var(--len, 0) * 1px) calc(var(--len, 0) * 1px); animation: chart-draw-line 900ms cubic-bezier(0.33, 1, 0.68, 1) backwards; }
@@ -645,6 +890,7 @@ export function ringPath(start: number, end: number): string {
     @keyframes chart-grow-x { from { transform: scaleX(0); } }
     @keyframes chart-pop { from { opacity: 0; transform: scale(0.3); } }
     @keyframes chart-fade { from { opacity: 0; } }
+    @keyframes chart-rise { from { opacity: 0; transform: translateY(0.25px) scale(0.7); } }
     @keyframes chart-spin { from { opacity: 0; transform: rotate(-80deg) scale(0.55); } }
     @keyframes chart-grow-out { from { opacity: 0; transform: scale(0); } }
     @keyframes chart-draw-line { from { stroke-dashoffset: calc(var(--len, 0) * 1px); } to { stroke-dashoffset: 0; } }
@@ -678,7 +924,23 @@ export function ringPath(start: number, end: number): string {
     }
     .target { fill: transparent; pointer-events: none; }
     .target.hit { pointer-events: all; }
+    .bar-soft .grid { stroke: rgba(60, 60, 67, 0.05); stroke-dasharray: 2 5; }
     .grid { stroke: rgba(60, 60, 67, 0.09); stroke-width: 1; shape-rendering: crispEdges; }
+    /* The modern columns and stacks: the grid faint and dashed over a solid baseline. */
+    .grid.dash { stroke: rgba(60, 60, 67, 0.12); stroke-dasharray: 3 4; }
+    /* A column's soft light, laid over it; the pointer goes through it to the column. */
+    .sheen { pointer-events: none; }
+    /* The biggest group in full colour, the others a touch lighter (all full again under the pointer). */
+    .mark.soft { fill-opacity: 0.8; }
+    .pick:hover .mark.soft { fill-opacity: 1; }
+    /* An amount in the top of its column: in the column's ink, with no white halo. */
+    .value.in { stroke: none; font-weight: 700; pointer-events: none; }
+    .value.over { pointer-events: none; }
+    /* The Average: a dashed line across, its amount at its right end. */
+    .avg-line { stroke: #6e6e73; stroke-opacity: 0.55; stroke-width: 1.25; stroke-dasharray: 5 4; pointer-events: none; }
+    .avg-text { font-size: 10.5px; font-weight: 600; fill: #6e6e73; font-variant-numeric: tabular-nums; paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
+    /* The thin gap between a stack's causes. */
+    .part-gap { stroke: rgba(255, 255, 255, 0.9); stroke-width: 1.5; }
     .timeline { display: flex; }
     .day-axis { flex: none; }
     .day-scroll { flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; padding-bottom: 6px; }
@@ -705,14 +967,31 @@ export function ringPath(start: number, end: number): string {
     .donut-total { font-weight: 600; fill: var(--text, #1d1d1f); font-variant-numeric: tabular-nums; }
     .donut-caption { fill: var(--text-muted, #6e6e73); font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; }
     .pie { display: block; margin: 0 auto; }
-    /* A label of the donut: its share large and in its segment's colour, its name under it, its amount quiet; a dotted line back to the ring. */
-    .ring-pct { font-size: 19px; font-weight: 700; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
-    .ring-name { font-size: 12.5px; font-weight: 500; fill: var(--text, #1d1d1f); }
-    .ring-amount { font-size: 11.5px; fill: var(--text-muted, #8e8e93); font-variant-numeric: tabular-nums; }
-    .ring-leader { stroke: #b9bec4; stroke-width: 1; stroke-dasharray: 1.5 3; stroke-linecap: round; }
+    /* A label of the donut, small and quiet: a dot in its segment's colour, its name, and under it its share and amount; a fine line back to the ring. */
+    .ring-name { font-size: 12px; font-weight: 500; fill: var(--text, #1d1d1f); }
+    .ring-figures { font-size: 11px; fill: var(--text-muted, #8e8e93); font-variant-numeric: tabular-nums; }
+    .ring-pct { font-weight: 600; fill: var(--text, #1d1d1f); }
+    .ring-sep { fill: #c7c7cc; }
+    .ring-leader { stroke: #cdd1d6; stroke-width: 1; stroke-linecap: round; stroke-linejoin: round; }
     .pie path.hit, .pie g.hit { cursor: pointer; }
     .pie .dim { opacity: 0.35; }
-    .pie-percent { font-size: 13px; font-weight: 600; pointer-events: none; }
+    .pie-percent { font-size: 13px; font-weight: 600; pointer-events: none; font-variant-numeric: tabular-nums; }
+    /* Labels inside: the slice's name over its share and amount, in the slice's own ink (dark on a light slice, white on a dark one). */
+    .in-label { pointer-events: none; font-variant-numeric: tabular-nums; }
+    .in-name { font-size: 12px; font-weight: 600; }
+    .in-figures { font-size: 11px; font-weight: 500; fill-opacity: 0.8; }
+    .in-pct { font-weight: 700; fill-opacity: 1; }
+    .in-rest { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; margin: -4px 12px 4px; padding: 0; list-style: none; font-size: 12px; color: var(--text-muted, #6e6e73); }
+    .in-rest li { display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px; border-radius: 6px; }
+    .in-rest li.hit { cursor: pointer; }
+    .in-rest li.dim { opacity: 0.35; }
+    .in-rest .dot { width: 8px; height: 8px; }
+    .in-rest b { font-weight: 600; color: var(--text, #1d1d1f); font-variant-numeric: tabular-nums; }
+    .in-amount { font-variant-numeric: tabular-nums; }
+    .pie-total { font-size: 15px; font-weight: 600; fill: var(--text, #1d1d1f); font-variant-numeric: tabular-nums; }
+    .pie-total .donut-caption { font-size: 11px; }
+    /* The 3D pie's shadow on the ground, soft and faint. */
+    .pie-shadow { fill: rgb(15 23 42 / 0.08); filter: blur(0.02px); }
     .round { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 24px; min-height: 220px; }
     .legend { flex: 1; min-width: 180px; display: flex; flex-direction: column; gap: 4px; max-height: 420px; overflow: auto; }
     .legend li { display: flex; align-items: center; gap: 10px; padding: 3px 4px; border-radius: 6px; font-size: 14px; color: #1d1d1f; }
@@ -746,6 +1025,8 @@ export class KpiChart {
   readonly totalLine = input(false);
   /** Columns and bars named by a zone number take that zone's colour from the Zone Map. */
   readonly zoneColours = input(false);
+  /** A pie, donut or 3D pie writes each slice's name and share in the slice itself, not on fine lines out to the sides. */
+  readonly labelsInside = input(false);
   /** The total line over the stacks: a dashed dark line with open dots, apart from the red and green parts it adds up. */
   readonly totalColour = '#323130';
   /** A group was clicked; `additive`: with Ctrl / ⌘ / Shift held, to add it to the ones lit. */
@@ -905,15 +1186,13 @@ export class KpiChart {
     return [...sorted.slice(0, MAX_GROUPS - 1), { label: 'Other', value: rest }];
   });
 
-  private readonly top = computed(() => niceMax(Math.max(0, ...this.grouped().map((point) => point.value))));
+  private readonly scale = computed(() => axisScale(Math.max(0, ...this.grouped().map((point) => point.value))));
+  private readonly top = computed(() => this.scale().top);
 
   readonly ticks = computed(() => {
-    const top = this.top();
+    const { top, ticks } = this.scale();
     const plot = HEIGHT - 28 - 16;
-    return [0, 1, 2, 3, 4].map((step) => ({
-      y: 16 + plot - (plot * step) / 4,
-      label: formatNumber((top * step) / 4, top < 4 ? 2 : 0),
-    }));
+    return ticks.map((value) => ({ y: 16 + plot - (plot * value) / top, label: tickLabel(value, top) }));
   });
 
   readonly columns = computed(() => {
@@ -923,7 +1202,7 @@ export class KpiChart {
     const slot = plotWidth / points.length;
     const w = Math.max(4, Math.min(64, slot * 0.62));
     const chars = Math.max(4, Math.floor(slot / 6.5));
-    return points.map((point, index) => {
+    const columns = points.map((point, index) => {
       const h = (Math.max(0, point.value) / this.top()) * plot;
       return {
         ...point,
@@ -932,8 +1211,30 @@ export class KpiChart {
         w,
         h,
         y: 16 + plot - h,
+        text: '',
       };
     });
+    // Each column's amount, short when the whole numbers would run into each other: in the top of its column when the column holds it
+    // (in the column's own ink), else over it.
+    const texts = valueLabels(columns.map((column) => column.value), columns.map((column) => column.y), slot, (value) => this.format(value));
+    const peak = Math.max(...columns.map((column) => column.value));
+    // In the columns only when every amount is narrow enough for its column, so they don't sit some in, some over; a column too short
+    // for it keeps its amount over it.
+    const narrow = !!texts && texts.every((text, index) => !text || valueWidth(text) + 8 <= columns[index].w);
+    return columns.map((column, index) => {
+      const text = texts?.[index] ?? '';
+      return { ...column, text, peak: column.value === peak, inside: narrow && !!text && column.h >= 24, ink: inkOn(this.zoneColour(column.label)) };
+    });
+  });
+
+  /** The average of a column chart's groups, as a dashed line across it (three groups or more, where an average says something). */
+  readonly average = computed(() => {
+    const columns = this.columns();
+    if (columns.length < 3 || this.visual() !== 'column') return null;
+    const mean = columns.reduce((sum, column) => sum + column.value, 0) / columns.length;
+    if (!(mean > 0)) return null;
+    const plot = HEIGHT - 28 - 16;
+    return { y: 16 + plot - (mean / this.top()) * plot, text: mean >= 10_000 ? compactNumber(mean) : this.format(mean) };
   });
 
   /** A timeline's room for each of its days: wide enough to name it (a long stretch scrolls sideways); fitted on a page, its share of the width. */
@@ -954,23 +1255,24 @@ export class KpiChart {
   readonly days = computed(() => {
     const points = this.points();
     const plot = HEIGHT - 28 - 16;
-    const top = niceMax(Math.max(0, ...points.map((point) => point.value)));
+    const scale = axisScale(Math.max(0, ...points.map((point) => point.value)));
+    const top = scale.top;
     const slot = this.daySlot(points.length);
     const w = Math.min(40, slot * 0.62);
     const names = this.namesEvery(dayNames(points), slot);
-    const columns = points.map((point, index) => {
+    const placed = points.map((point, index) => {
       const h = point.empty ? 0 : (Math.max(0, point.value) / top) * plot;
       return { ...point, name: names[index], h, y: 16 + plot - h, w, x: 8 + slot * index + (slot - w) / 2, mid: 8 + slot * index + slot / 2 };
     });
+    // An empty day has no label (no height: NaN), so it meets none of its neighbours'.
+    const texts = valueLabels(placed.map((column) => column.value), placed.map((column) => (column.empty ? Number.NaN : column.y)), slot, (value) => this.format(value));
+    const columns = placed.map((column, index) => ({ ...column, text: texts?.[index] ?? '' }));
     return {
       columns,
-      values: slot >= VALUE_SLOT,
+      values: slot >= VALUE_SLOT && texts !== null,
       // Never narrower than the room there is, so a few days still fill the line.
       width: Math.max(this.width() - this.left, 16 + slot * points.length),
-      ticks: [0, 1, 2, 3, 4].map((step) => ({
-        y: 16 + plot - (plot * step) / 4,
-        label: formatNumber((top * step) / 4, top < 4 ? 2 : 0),
-      })),
+      ticks: scale.ticks.map((value) => ({ y: 16 + plot - (plot * value) / top, label: tickLabel(value, top) })),
     };
   });
 
@@ -981,11 +1283,12 @@ export class KpiChart {
     if (!first.length) return null;
     const plot = HEIGHT - 28 - 16;
     const totals = first.map((_, index) => series.reduce((sum, item) => sum + Math.max(0, item.points[index]?.value ?? 0), 0));
-    const top = niceMax(Math.max(0, ...totals));
+    const scale = axisScale(Math.max(0, ...totals));
+    const top = scale.top;
     const slot = this.daySlot(first.length);
     const w = Math.min(40, slot * 0.62);
     const names = this.namesEvery(dayNames(first), slot);
-    const columns = first.map((point, index) => {
+    const placed = first.map((point, index) => {
       let base = 16 + plot;
       const parts = series.map((item, seriesIndex) => {
         const value = item.points[index]?.value ?? 0;
@@ -996,17 +1299,29 @@ export class KpiChart {
       const x = 8 + slot * index;
       return { key: point.key, label: point.label, empty: !!point.empty, name: names[index], total: totals[index], top: base, foot: 16 + plot, w, x: x + (slot - w) / 2, mid: x + slot / 2, parts };
     });
+    // Each day's total over it, short when the whole numbers would run into each other (an empty day has none).
+    const texts = valueLabels(placed.map((column) => column.total), placed.map((column) => (column.empty || column.total <= 0 ? Number.NaN : column.top)), slot, (value) => this.format(value));
+    const columns = placed.map((column, index) => ({ ...column, text: texts?.[index] ?? '', parts: this.partLabels(column.parts, column.w) }));
     return {
       columns,
       names: series.map((item) => item.label),
-      values: slot >= VALUE_SLOT,
+      values: slot >= VALUE_SLOT && texts !== null,
       width: Math.max(this.width() - this.left, 16 + slot * first.length),
-      ticks: [0, 1, 2, 3, 4].map((step) => ({
-        y: 16 + plot - (plot * step) / 4,
-        label: formatNumber((top * step) / 4, top < 4 ? 2 : 0),
-      })),
+      ticks: scale.ticks.map((value) => ({ y: 16 + plot - (plot * value) / top, label: tickLabel(value, top) })),
     };
   });
+
+  /**
+   * A stack's parts, each with its amount to write in it when its column is wide enough (a total's one wide stack): whole, or short (1.2K)
+   * when that is what fits; '' when neither fits, the tip then telling it (never rounded to a whole thousand, which would say 3K for 2,6xx).
+   */
+  private partLabels<T extends { value: number; h: number }>(parts: T[], width: number): (T & { text: string })[] {
+    return parts.map((part) => {
+      if (part.h < 16) return { ...part, text: '' };
+      const text = [this.format(part.value), compactNumber(part.value, 1)].find((candidate) => valueWidth(candidate) + 6 <= width) ?? '';
+      return { ...part, text };
+    });
+  }
 
   /** The stacked columns: a group's values on top of each other, the scale from 0 to the tallest stack. */
   readonly stack = computed(() => {
@@ -1015,16 +1330,14 @@ export class KpiChart {
     const labels = series[0]?.points.map((point) => point.label) ?? [];
     if (!labels.length) return null;
     const totals = labels.map((_, index) => series.reduce((sum, item) => sum + Math.max(0, item.points[index]?.value ?? 0), 0));
-    const top = niceMax(Math.max(0, ...totals));
+    const scale = axisScale(Math.max(0, ...totals));
+    const top = scale.top;
     const plot = HEIGHT - 28 - 16;
     const slot = (this.width() - this.left - 8) / labels.length;
     const w = Math.max(4, Math.min(labels.length === 1 ? 110 : 64, slot * 0.62));
     const chars = Math.max(4, Math.floor(slot / 6.5));
-    const ticks = [0, 1, 2, 3, 4].map((step) => ({
-      y: 16 + plot - (plot * step) / 4,
-      label: formatNumber((top * step) / 4, top < 4 ? 2 : 0),
-    }));
-    const columns = labels.map((label, index) => {
+    const ticks = scale.ticks.map((value) => ({ y: 16 + plot - (plot * value) / top, label: tickLabel(value, top) }));
+    const placed = labels.map((label, index) => {
       let base = 16 + plot;
       const parts = series.map((item, seriesIndex) => {
         const value = item.points[index]?.value ?? 0;
@@ -1034,6 +1347,9 @@ export class KpiChart {
       });
       return { key: keys[index], label, short: short(label, chars), total: totals[index], top: base, foot: 16 + plot, x: this.left + slot * index + (slot - w) / 2, w, parts };
     });
+    // Each stack's total over it, short when the whole numbers would run into each other.
+    const texts = valueLabels(placed.map((column) => column.total), placed.map((column) => column.top), slot, (value) => this.format(value));
+    const columns = placed.map((column, index) => ({ ...column, text: texts?.[index] ?? '', parts: this.partLabels(column.parts, column.w) }));
     return { ticks, columns, line: columns.map((column) => `${column.x + column.w / 2},${column.top}`).join(' '), names: series.map((item) => item.label) };
   });
 
@@ -1042,25 +1358,31 @@ export class KpiChart {
    * drawn under it, and at the end of the bar its amount and its share of the total.
    */
   readonly barChart = computed(() => {
-    const points = this.grouped();
-    if (!points.length) return null;
+    const all = [...this.grouped()].sort((a, b) => b.value - a.value);
+    if (!all.length) return null;
+    // The top few show; the rest are one row, "… 4 more", with what they come to.
+    const folded = all.length > BAR_TOP + 1 ? all.slice(BAR_TOP) : [];
+    const points: (ChartPoint & { others?: boolean })[] = folded.length
+      ? [...all.slice(0, BAR_TOP), { label: `… ${folded.length} more`, value: folded.reduce((sum, point) => sum + Math.max(0, point.value), 0), others: true }]
+      : all;
     const names = points.map((point) => this.sliceName(point.label));
     const left = Math.min(this.width() * 0.36, Math.max(48, Math.max(...names.map((name) => short(name, 16).length)) * 6.8 + 18));
     const total = points.reduce((sum, point) => sum + Math.max(0, point.value), 0) || 1;
-    const top = niceMax(Math.max(0, ...points.map((point) => point.value)));
+    const scale = axisScale(Math.max(0, ...points.map((point) => point.value)));
+    const top = scale.top;
     // The room at the end for the longest amount and its share, so the largest bar never runs out of the card.
     const tail = Math.max(...points.map((point) => `${this.format(point.value)} ${Math.round((Math.max(0, point.value) / total) * 100)}%`.length)) * 6.8 + 22;
     const room = Math.max(40, this.width() - left - tail);
-    const row = 34;
+    const row = 40;
     const plot = points.length * row;
-    const ticks = [0, 1, 2, 3, 4].map((step) => ({ x: left + (room * step) / 4, label: formatNumber((top * step) / 4, top < 4 ? 2 : 0) }));
+    const ticks = scale.ticks.map((value) => ({ x: left + (room * value) / top, label: tickLabel(value, top) }));
     const rows = points.map((point, index) => ({
       ...point,
       name: short(names[index], 16),
       share: Math.round((Math.max(0, point.value) / total) * 100),
       size: Math.max(1, (Math.max(0, point.value) / top) * room),
     }));
-    return { left, plot, row, thick: 22, ticks, rows, height: plot + 26 };
+    return { left, plot, row, thick: 18, ticks, rows, height: plot + 26 };
   });
 
   readonly dots = computed(() => {
@@ -1239,51 +1561,82 @@ export class KpiChart {
       const [x1, y1, x2, y2] = [Math.cos(start), Math.sin(start), Math.cos(end), Math.sin(end)];
       const path =
         share >= 0.9999 ? 'M 1 0 A 1 1 0 1 1 -1 0 A 1 1 0 1 1 1 0 Z' : `M 0 0 L ${x1} ${y1} A 1 1 0 ${large} 1 ${x2} ${y2} Z`;
-      return { ...point, path, ring: ringPath(start, end), percent: (share * 100).toFixed(share < 0.1 ? 1 : 0), share: (share * 100).toFixed(1), fraction: share, start, end, mid: (start + end) / 2 };
+      return { ...point, path, ring: ringPath(start, end), top: tiltedTop(start, end), wall: tiltedWall(start, end), percent: (share * 100).toFixed(share < 0.1 ? 1 : 0), share: (share * 100).toFixed(1), fraction: share, start, end, mid: (start + end) / 2 };
     });
   });
 
-  /** A pie is drawn as a donut with its labels round it when the tile is wide enough for them; narrower, with the list beside it. */
-  readonly labelled = computed(() => this.width() >= 400);
+  /** A pie, donut or 3D pie is drawn with its labels round it when the tile is wide enough for them; narrower, with the list beside it. */
+  readonly labelled = computed(() => this.width() >= 400 || this.inside());
+  readonly round = computed(() => ['pie', 'donut', 'pie3d'].includes(this.visual()));
+  /** The labels are in the slices: no room is kept at the sides, so the pie is drawn bigger, at any width. */
+  readonly inside = computed(() => this.labelsInside() && this.round() && this.width() >= 200);
+  readonly tilt = PIE_TILT;
+  readonly depth = PIE_DEPTH;
 
-  /** The labelled donut worked out in pixels: the ring as big as the tile allows with room at each side for the labels, each label (its share, name and amount)
-   *  on a dotted line from its segment, the labels of a side kept apart from top to bottom. */
+  /** A 3D pie slice's wall: its colour in shade. */
+  wallColour(label: string, index: number) {
+    return `color-mix(in srgb, ${this.sliceColour(label, index)} 72%, #1d1d1f)`;
+  }
+
+  /** The labelled pie, donut or 3D pie worked out in pixels: as big as the tile allows with room at each side for the labels, each label (its name, share
+   *  and amount) on a fine line from its slice, the labels of a side kept apart from top to bottom; a pie's and a 3D pie's total under them. */
   readonly ring = computed(() => {
     const width = this.width();
+    const visual = this.visual();
     const slices = this.slices().map((slice) => {
       const rounded = Math.round(slice.fraction * 100);
       return { ...slice, name: this.sliceName(slice.label), amount: this.format(slice.value), pct: rounded < 1 ? '<1' : String(rounded) };
     });
     const sideOf = (mid: number) => (Math.cos(mid) >= 0 ? 1 : -1);
     const perSide = Math.max(1, slices.filter((slice) => sideOf(slice.mid) > 0).length, slices.filter((slice) => sideOf(slice.mid) < 0).length);
-    const r = Math.max(70, Math.min(RING_MAX, (width - RING_LABELS * 2) / 2));
-    const height = Math.round(Math.max(r * 2 + 40, perSide * RING_GAP + 36));
+    const within = this.inside();
+    const r = within ? Math.max(70, Math.min(RING_INSIDE_MAX, (width - 32) / 2)) : Math.max(70, Math.min(RING_MAX, (width - RING_LABELS * 2) / 2));
+    // The 3D pie is flattened by its tilt and stands its depth tall; the pie and the 3D pie keep room under them for their total.
+    const squash = visual === 'pie3d' ? PIE_TILT : 1;
+    const drop = visual === 'pie3d' ? PIE_DEPTH * r : 0;
+    const under = visual === 'donut' ? 0 : 30;
+    const body = r * squash * 2 + drop;
+    const height = Math.round(within ? body + 40 + under : Math.max(body + 40 + under, perSide * RING_GAP + 36));
     const cx = width / 2;
-    const cy = height / 2;
+    // The pie's top's middle: the pie (and its wall) and the total under it, in the middle of the height.
+    const cy = (height - body - under) / 2 + r * squash;
+    // Where a slice's line starts: just off its edge (a donut's ring, a pie's rim, a 3D pie's top rim, or its wall's middle at the front).
+    const reach = visual === 'donut' ? DONUT_OUT + 0.05 : 1.04;
     const items = slices.map((slice) => {
       const cos = Math.cos(slice.mid);
       const sin = Math.sin(slice.mid);
       const side = sideOf(slice.mid);
-      return { ...slice, side, want: cy + sin * r * 0.95, y: 0, leader: '', text: { x: cx + side * (r + 56), y: 0, anchor: side > 0 ? 'start' : 'end' }, cos, sin };
+      const from = { x: cx + cos * r * reach, y: cy + sin * r * reach * squash + (sin > 0 ? drop / 2 : 0) };
+      // The share in the slice: two thirds of the way out (on a 3D pie, on its top).
+      const inside = { x: cx + cos * r * 0.64, y: cy + sin * r * 0.64 * squash };
+      // The whole label in the slice: in the donut's ring; in a pie a little nearer the middle, or further out (where a slice is wider)
+      // if more of it fits there.
+      const { at, fit } = insideSpot(visual, r, slice.end - slice.start, slice.mid, squash, slice.name, `${slice.pct}% · ${slice.amount}`, `${slice.pct}%`);
+      const spot = { x: cx + cos * r * at, y: cy + sin * r * at * squash };
+      // The label's name line is at y; the line to it meets its dot, 4px above, level with the middle of the name.
+      return { ...slice, side, from, inside, spot, fit, want: from.y + 4, y: 0, leader: '', dot: { x: 0, y: 0 }, text: { x: 0, y: 0, anchor: side > 0 ? 'start' : 'end' } };
     });
     for (const side of [1, -1]) {
       const column = items.filter((item) => item.side === side).sort((a, b) => a.want - b.want);
       column.forEach((item, index) => {
-        item.y = index ? Math.max(item.want, column[index - 1].y + RING_GAP) : Math.max(item.want, 28);
+        item.y = index ? Math.max(item.want, column[index - 1].y + RING_GAP) : Math.max(item.want, 20);
       });
       for (let index = column.length - 1; index >= 0; index--) {
-        const room = height - 40 - (column.length - 1 - index) * RING_GAP;
+        const room = height - 24 - (column.length - 1 - index) * RING_GAP;
         column[index].y = Math.min(column[index].y, room);
       }
     }
     for (const item of items) {
-      const line = item.y - 6;
-      const from = { x: cx + item.cos * r * (DONUT_OUT + 0.05), y: cy + item.sin * r * (DONUT_OUT + 0.05) };
-      item.text = { x: cx + item.side * (r + 56), y: item.y, anchor: item.side > 0 ? 'start' : 'end' };
-      item.leader = `${from.x.toFixed(1)},${from.y.toFixed(1)} ${(cx + item.side * (r + 24)).toFixed(1)},${line.toFixed(1)} ${(cx + item.side * (r + 46)).toFixed(1)},${line.toFixed(1)}`;
+      const line = item.y - 4;
+      item.dot = { x: cx + item.side * (r + 50), y: line };
+      item.text = { x: cx + item.side * (r + 59), y: item.y, anchor: item.side > 0 ? 'start' : 'end' };
+      item.leader = `${item.from.x.toFixed(1)},${item.from.y.toFixed(1)} ${(cx + item.side * (r + 24)).toFixed(1)},${line.toFixed(1)} ${(cx + item.side * (r + 44)).toFixed(1)},${line.toFixed(1)}`;
     }
-    return { r, cx, cy, height, items };
+    return { r, cx, cy, height, items, totalY: cy + r * squash + drop + 26 };
   });
+
+  /** With the labels inside, the slices with no room for their name (only their share, or nothing): named in a line under the pie (each with its place, for its colour). */
+  readonly thinSlices = computed(() => (this.inside() ? this.ring().items.map((item, index) => ({ ...item, index })).filter((item) => item.fit === 'none' || item.fit === 'share') : []));
 
   /** Signed comparisons retain a zero baseline. Unlike sums/shares, omitted averages must not be added as Other. */
   readonly comparison = computed(() => {

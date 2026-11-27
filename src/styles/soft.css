@@ -233,11 +233,12 @@
 
 /* ------------------------------------------------------------- tables */
 
+/* A column's name is in the font its records are (the user's ask, 2026-11-26), small, in capitals and quiet above them. */
 [data-style='soft'] .data-table th {
-  font-family: var(--mono);
+  font-family: var(--font);
   font-size: 0.6875rem;
   font-weight: 500;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--text-muted);
   background: transparent;
@@ -300,6 +301,15 @@
 /* The top piece fills the height the second leaves, its icons at its top; the second rests at the bottom of the window. */
 .soft-rail .rail-group:first-child {
   flex-grow: 1;
+  /* With many tables listed it scrolls (its scrollbar hidden) rather than push the second piece off the window. */
+  flex-shrink: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.soft-rail .rail-group:first-child::-webkit-scrollbar {
+  display: none;
 }
 
 .soft-rail .rail-bottom {
@@ -315,9 +325,16 @@
   [data-style='soft'] .sidebar .nav-link.in-rail {
     display: none;
   }
+
+  /* Folded beside the rail, the menu's icons would repeat the rail's (the MAC's Dashboard, Data Check, Zone Map side by side twice):
+     it leaves them out and keeps the tables. Open, with names, it lists them. */
+  [data-style='soft'] .sidebar.is-collapsed .nav-link.rail-dup {
+    display: none;
+  }
 }
 
 .soft-rail .rail-btn {
+  flex-shrink: 0;
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -367,6 +384,7 @@
 }
 
 .soft-rail .rail-rule {
+  flex-shrink: 0;
   width: 22px;
   height: 1px;
   margin: 4px 0;
@@ -383,4 +401,52 @@
   border-radius: 50%;
   background: var(--lime);
   box-shadow: 0 0 0 2px #ffffff;
+}
+
+/*
+ * The bottom piece closed (its chevron): the notices, weather, AI chat and settings slide shut and fade, the piece keeps only the
+ * chevron (turned up, to open them again) and the top piece grows down to it as they go. The sidebar folds with its own button.
+ */
+.soft-rail .rail-tools {
+  display: grid;
+  grid-template-rows: 1fr;
+  width: 100%;
+  transition:
+    grid-template-rows 0.32s var(--ease),
+    opacity 0.22s var(--ease),
+    margin-bottom 0.32s var(--ease);
+}
+
+/* Room above for the bell's count, which pokes out over its corner. */
+.soft-rail .rail-tools-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-height: 0;
+  overflow: hidden;
+  padding-top: 4px;
+  margin-top: -4px;
+}
+
+.soft-rail.is-hidden .rail-tools {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  /* The piece's gap under them goes too, so the chevron sits in the middle of what is left. */
+  margin-bottom: -6px;
+}
+
+.soft-rail .rail-hide app-icon {
+  transition: transform 0.32s var(--ease);
+}
+
+.soft-rail.is-hidden .rail-hide app-icon {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .soft-rail .rail-tools,
+  .soft-rail .rail-hide app-icon {
+    transition: none;
+  }
 }

@@ -74,6 +74,20 @@ describe('the records handed to the assistant', () => {
     expect(found.text).toContain('- 12/11/2026 Harvest — Harvest yield: 88.5');
     expect(found.text).not.toContain('20/07/2026');
   });
+  it('tells the records itself, a heading for each table and a line for each record, plot first', () => {
+    const found = buildRecords('what happened on 12 Nov?', sheets, TODAY);
+    const lines = found.say.split('\n');
+    expect(lines[0]).toBe('I found **3 records** for the day 12/11/2026, in 2 tables.');
+    expect(lines).toContain('### Plant Progress · 1 record');
+    expect(lines).toContain('### Harvest · 2 records');
+    expect(lines).toContain('- B12: Plant count 1180 · Status Fruiting');
+    expect(lines).toContain('- B12: Harvest yield 88.5');
+    // What does not fit is said last, under its own heading; a record with no plot says so.
+    expect(lines).toContain('### Worth checking');
+    expect(lines).toContain('- A Harvest record has no plot (12/11/2026)');
+    expect(lines.some((line) => line.startsWith('- No plot:'))).toBe(true);
+    expect(buildRecords('what happened on 3 Mar 2020', sheets, TODAY).say).toBe('');
+  });
   it('puts records with no plot last, and the app notices them', () => {
     const found = buildRecords('what happened on 12 Nov?', sheets, TODAY);
     expect(found.text.indexOf('RECORDS WITH NO PLOT:')).toBeGreaterThan(found.text.indexOf('PLOT B12'));

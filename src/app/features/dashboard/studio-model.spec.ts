@@ -55,4 +55,15 @@ describe('the studio\'s visual types', () => {
     expect(boardOf(visuals)).toEqual(board);
     expect(visualsOf(JSON.parse(JSON.stringify(boardOf(visuals))))).toEqual(visuals);
   });
+
+  it('keeps a pie\'s labels inside, and its zone colours, when the board is saved; a pie made a column chart loses the labels', () => {
+    const pie: Dashboard['kpis'][number] = { id: 'p', title: 'Plants by zone number', column: 'c2', aggregate: 'sum', visual: 'pie', groupBy: 'c1', groupPart: 'value', goal: null, higherIsBetter: true, decimals: null, zoneColours: true, labelsInside: true };
+    const board: Dashboard = { kpis: [pie], summaries: [] };
+    const visuals = visualsOf(board);
+    expect(visuals[0]).toMatchObject({ labelsInside: true, zoneColours: true });
+    expect(boardOf(visuals)).toEqual(board);
+    const column = boardOf([{ ...visuals[0], type: 'column' }]).kpis[0];
+    expect(column.labelsInside).toBeUndefined();
+    expect(column.zoneColours).toBe(true);
+  });
 });

@@ -50,6 +50,38 @@ export function shareOf(count: number, total: number): string {
 }
 
 /**
+ * A count's share for reading at a glance, in whole per cent: "82%". A few checks that would round to none are "<1%", and
+ * nearly all that would round to all ">99%", so a number never says none or all when it isn't. No checks: none.
+ */
+export function roundShare(count: number, total: number): string {
+  if (!total) return '';
+  const share = (count / total) * 100;
+  if (count > 0 && share < 0.5) return '<1%';
+  if (count < total && share >= 99.5) return '>99%';
+  return `${Math.round(share)}%`;
+}
+
+/**
+ * Where the red checks are, as a sentence: "Red checks are in zones 3, 5 and 9." (the plots with no zone number last). When
+ * every zone has some, the one with the largest share of red is named instead: a list of every zone would say nothing.
+ */
+export function redZones(zones: readonly ZoneStatus[]): string {
+  const red = zones.filter((zone) => zone.RED > 0);
+  if (!red.length) return zones.length ? 'No zone has a red check.' : '';
+  const list = (items: readonly ZoneStatus[]) => {
+    const numbers = items.filter((zone) => zone.zone !== '').map((zone) => zone.zone);
+    const places: string[] = [];
+    if (numbers.length) places.push(`${numbers.length === 1 ? 'zone' : 'zones'} ${new Intl.ListFormat('en-GB', { type: 'conjunction' }).format(numbers)}`);
+    if (items.some((zone) => zone.zone === '')) places.push('the plots with no zone number');
+    return places.join(' and ');
+  };
+  if (red.length < zones.length || zones.length === 1) return `Red checks are in ${list(red)}.`;
+  const largest = Math.max(...red.map((zone) => zone.RED / zone.total));
+  const worst = red.filter((zone) => zone.RED / zone.total === largest);
+  return `Every zone has red checks; the largest share is in ${list(worst)} (${roundShare(worst[0].RED, worst[0].total)}).`;
+}
+
+/**
  * The graph's count axis: a round top over the largest count and the lines up to it, about five (steps of 1, 2, 2.5 or 5
  * times a power of ten, always whole: a count is).
  */
@@ -65,7 +97,8 @@ export function countScale(largest: number): { max: number; ticks: number[] } {
 /**
  * The QA/QC checks by zone number, in two cards: a graph of how many of the checks on each zone's plots (their latest QC
  * record) are green, yellow and red, the three side by side for each zone number; and the zone summary, a table of each
- * colour's count and its share of the zone's checks (the zone numbers across, the colours down, all zones on the right).
+ * colour's checks and its share of the zone's (the zone numbers across, the colours down, all zones on the right, then the
+ * total), shares in whole per cent (the exact share on pointing) and red checks in red.
  */
 @Component({
   selector: 'app-qa-qc-zone-status',
@@ -133,12 +166,12 @@ export function countScale(largest: number): { max: number; ticks: number[] } {
       </section>
 
       @if (tally().zones.length) {
-        <!-- The zone summary, as the farm's sheet gives it for a zone: each colour's count and its share, then the total. -->
+        <!-- The zone summary: the zone numbers across, the colours down, all zones together on the right, then the total. -->
         <section class="card zone-summary">
           <header class="head">
             <div class="title">
               <h2>Zone summary</h2>
-              <p>Each colour's checks in each zone number, and its share of the zone's checks; all zones together on the right</p>
+              <p>How each zone's checks split into green, yellow and red. {{ redNote() }}</p>
             </div>
           </header>
           <div class="scroller">
@@ -155,17 +188,17 @@ export function countScale(largest: number): { max: number; ticks: number[] } {
               <tbody>
                 @for (status of statuses; track status) {
                   <tr>
-                    <th class="lead" scope="row"><span class="status"><span class="dot" [style.background]="fill(status)"></span>{{ status }}</span></th>
+                    <th class="lead" scope="row"><span class="status"><span class="dot" [style.background]="fill(status)"></span>{{ name(status) }}</span></th>
                     @for (zone of withAll(); track zone.zone) {
-                      <td class="num" [class.all]="zone.zone === 'all'">
+                      <td class="num" [class.all]="zone.zone === 'all'" [class.zero]="!zone[status]" [class.red]="status === 'RED' && zone.RED > 0" [title]="tip(zone, status)">
                         <span class="n">{{ zone[status].toLocaleString('en') }}</span>
-                        <small>({{ share(zone[status], zone.total) || '–' }})</small>
+                        <small>{{ zone[status] ? round(zone[status], zone.total) : '' }}</small>
                       </td>
                     }
                   </tr>
                 }
                 <tr class="total">
-                  <th class="lead" scope="row">TOTAL</th>
+                  <th class="lead" scope="row">Total checks</th>
                   @for (zone of withAll(); track zone.zone) {
                     <td class="num" [class.all]="zone.zone === 'all'">{{ zone.total.toLocaleString('en') }}</td>
                   }
@@ -217,18 +250,25 @@ export function countScale(largest: number): { max: number; ticks: number[] } {
 
     /* The zone summary: the zone numbers across, the colours down, all zones together on the right. */
     .scroller { background: transparent; overflow-x: auto; margin-top: 10px; border-top: var(--hairline) solid var(--border); }
-    .data-table { width: 100%; }
-    .data-table th, .data-table td { padding: 6px 10px; white-space: nowrap; }
-    /* Each zone's column centred, as every table's columns are. */
-    .data-table td.num { font-variant-numeric: tabular-nums; }
-    .data-table th.lead { text-align: left; }
+    .data-table { width: 100%; border-collapse: separate; border-spacing: 0; }
+    .data-table th, .data-table td { padding: 12px 14px; white-space: nowrap; }
+    /* The colours' names stay at the left while the zones scroll past. */
+    .data-table .lead { position: sticky; left: 0; z-index: 1; text-align: left; padding-left: 20px; background: var(--surface-solid); }
     .data-table tbody th.lead { font-size: 0.8125rem; font-weight: 600; color: var(--text); }
     .status { display: inline-flex; align-items: center; gap: 8px; }
-    /* The count, its share under it: the table keeps every zone in view. */
-    .data-table td .n { display: block; font-weight: 500; }
-    .data-table td small { display: block; color: var(--text-muted); font-size: 0.6875rem; line-height: 1.3; }
-    .data-table .all { border-left: var(--hairline) solid var(--border-strong); font-weight: 600; }
-    .data-table tr.total th, .data-table tr.total td { font-weight: 700; background: var(--fill); }
+    /* The checks as a figure, their share under it: every zone in view, the numbers in line down each column. */
+    .data-table td.num { font-variant-numeric: tabular-nums; line-height: 1.25; }
+    .data-table td .n { display: block; font-size: 1.0625rem; font-weight: 600; color: var(--text); }
+    .data-table td small { display: block; min-height: 1em; margin-top: 2px; color: var(--text-muted); font-size: 0.75rem; }
+    /* Nothing of a colour is quiet; red checks are what to look at. */
+    .data-table td.zero .n { font-weight: 400; color: var(--text-muted); opacity: 0.55; }
+    .data-table td.red .n, .data-table td.red small { color: var(--danger); }
+    .data-table tbody tr + tr th, .data-table tbody tr + tr td { border-top: var(--hairline) solid var(--border); }
+    /* All zones together: a tinted column of its own. */
+    .data-table .all { background: var(--fill); border-left: var(--hairline) solid var(--border-strong); }
+    .data-table thead .all { color: var(--text); }
+    .data-table tr.total th, .data-table tr.total td { border-top: var(--hairline) solid var(--border-strong); font-weight: 700; color: var(--text); }
+    .data-table tr.total td.num { font-size: 1rem; }
     .none { padding: 28px 20px; text-align: center; color: var(--text-muted); font-size: 0.875rem; }
   `,
 })
@@ -266,12 +306,24 @@ export class QaQcZoneStatus {
       .join('; '),
   );
 
+  /** Which zones have red checks, as a sentence under the summary's title. */
+  readonly redNote = computed(() => redZones(this.tally().zones));
+
   zoneName(zone: ZoneStatus): string {
-    return zone.zone === '' ? 'No zone number' : `Zone ${zone.zone}`;
+    return zone.zone === 'all' ? 'All zones' : zone.zone === '' ? 'No zone number' : `Zone ${zone.zone}`;
   }
 
   share(count: number, total: number): string {
     return shareOf(count, total);
+  }
+
+  round(count: number, total: number): string {
+    return roundShare(count, total);
+  }
+
+  /** A colour's checks in a zone, in full: what pointing at its number or its piece of the bar says. */
+  tip(zone: ZoneStatus, status: Status): string {
+    return `${this.zoneName(zone)} · ${this.name(status)}: ${zone[status].toLocaleString('en')} of ${zone.total.toLocaleString('en')} checks${zone.total ? ` (${shareOf(zone[status], zone.total)})` : ''}`;
   }
 
   fill(status: Status): string {

@@ -631,7 +631,8 @@ export function suggestedDashboard(sheet: SheetWithRows): Dashboard {
       kpis = [
         card('Batches', batch ?? '', batch ? 'distinct' : 'count'),
         card('Varieties', variety, 'distinct'),
-        chart('Batches by variety', 'bar', '', 'count', variety),
+        // Columns, drawn as Nursery Progress draws its batches (the farm asked for the same look); no switch to a donut or a pie.
+        chart('Batches by variety', 'column', '', 'count', variety),
       ];
       // No "By variety" table under it: it said only what the chart says (each variety's count of batches).
       break;
@@ -659,14 +660,16 @@ export function suggestedDashboard(sheet: SheetWithRows): Dashboard {
               ],
             }
           : byDay;
-      // By zone number the plants open as a pie (each zone in its colour, with its share) and switch to columns: Pie | Column.
-      const byZone = chart(zoneNumber ? 'Plants by zone number' : 'Plants by zone plot', zoneNumber ? 'pie' : 'column', plants, 'sum', zoneNumber ?? plot, 'value', zoneNumber ? { zoneColours: true } : {});
+      // By zone number the plants open as a full pie (each zone in its colour, its name and share written in its slice, as the farm asked:
+      // "put the data into the graph, not outside with lines") and switch to a donut or columns: Pie | Donut | Column.
+      const byZone = chart(zoneNumber ? 'Plants by zone number' : 'Plants by zone plot', zoneNumber ? 'pie' : 'column', plants, 'sum', zoneNumber ?? plot, 'value', zoneNumber ? { zoneColours: true, labelsInside: true } : {});
       const plantsChart: Kpi | null =
         byZone && zoneNumber
           ? {
               ...byZone,
               views: [
                 { label: 'Pie', groupBy: zoneNumber.key, groupPart: 'value', visual: 'pie' },
+                { label: 'Donut', groupBy: zoneNumber.key, groupPart: 'value', visual: 'donut' },
                 { label: 'Column', groupBy: zoneNumber.key, groupPart: 'value', visual: 'column' },
               ],
             }
@@ -771,7 +774,9 @@ export function suggestedDashboard(sheet: SheetWithRows): Dashboard {
     }
     case 'zones': {
       const zone = pick('Zone');
-      const capacity = pick('Plant capacity');
+      // The plant capacity is shown only once some zone has one: a column of nothing would be zeros over a flat chart.
+      const capacityColumn = pick('Plant capacity');
+      const capacity = capacityColumn && sheet.rows.some((row) => Number(String(row.data[capacityColumn.key] ?? '').replace(/,/g, '')) > 0) ? capacityColumn : undefined;
       kpis = [
         card('Zones', zone, 'distinct'),
         card('Plots', pick('Plot'), 'count_values'),

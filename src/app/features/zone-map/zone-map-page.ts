@@ -208,8 +208,11 @@ interface PaletteItem {
                                   @if (missingNow().length) {
                                     <p class="sl-cap">No data ({{ missingNow().length }})</p>
                                     <div class="sl-missing">
-                                      @for (cell of missingNow(); track cell.id) {
+                                      @for (cell of missingShown(); track cell.id) {
                                         <button type="button" class="sl-plot" [class.on]="selectedId() === cell.id" [title]="'Open ' + cell.plot" (click)="pick(cell.id)">{{ cell.plot }}</button>
+                                      }
+                                      @if (missingNow().length > missingLimit) {
+                                        <button type="button" class="sl-plot sl-more" (click)="missingAll.set(!missingAll())">{{ missingAll() ? 'Show less' : '… ' + (missingNow().length - missingLimit) + ' more' }}</button>
                                       }
                                     </div>
                                   } @else {
@@ -456,6 +459,7 @@ interface PaletteItem {
     .sl-missing { display: flex; flex-wrap: wrap; gap: 4px; }
     .sl-plot { padding: 2px 7px; border: var(--hairline) solid var(--border-strong); border-radius: 6px; background: var(--surface-solid); font: inherit; font-size: 0.6875rem; font-weight: 600; color: var(--text); cursor: pointer; }
     .sl-plot:hover { background: var(--surface-hover); }
+    .sl-more { color: var(--accent); border-style: dashed; }
     .sl-plot.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
     .sl-all { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; color: var(--success); font-size: 0.75rem; font-weight: 500; }
     /* Folded: a pill at the map's top left that opens it again. */
@@ -709,6 +713,10 @@ export class ZoneMapPage {
     const view = this.plotView();
     return view ? this.inUse().filter((cell) => !sayOf(view, cell.plot)) : [];
   });
+  /** The no-data plots show a few, the rest a click away ("… 43 more"). */
+  readonly missingLimit = 10;
+  readonly missingAll = signal(false);
+  readonly missingShown = computed(() => (this.missingAll() ? this.missingNow() : this.missingNow().slice(0, this.missingLimit)));
   /** The map keeps its left clear for the list. */
   readonly viewCover = computed(() => (this.listOpen() ? LIST_WIDTH + 12 : 0));
   /** Some plots picked out on the map (they stand up, the rest are pale): a zone's, or those of one colour of the list's legend (none: all). */

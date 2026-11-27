@@ -35,6 +35,7 @@ import {
   chipLabel,
   COUNT_OF_ROWS,
   holdsManyValues,
+  hasSlices,
   removeField,
   STUDIO_TYPES,
   studioFields,
@@ -212,6 +213,16 @@ const PAGE_MARGIN = 20;
                     Higher is better (green when at or over the goal)
                   </label>
                 }
+                @if (hasSlices(visual.type)) {
+                  <div class="form-group">
+                    <span class="format-label" id="labels-place">Labels</span>
+                    <div class="segmented is-sm labels-place" role="group" aria-labelledby="labels-place">
+                      <button type="button" class="segment" [attr.aria-pressed]="!visual.labelsInside" (click)="setLabelsInside(false)">Outside</button>
+                      <button type="button" class="segment" [attr.aria-pressed]="!!visual.labelsInside" (click)="setLabelsInside(true)">Inside</button>
+                    </div>
+                    <span class="format-hint">{{ visual.labelsInside ? 'Each slice’s name and share written in it.' : 'Each slice’s name and share at the side, on a fine line.' }}</span>
+                  </div>
+                }
               </div>
             }
 
@@ -317,6 +328,9 @@ const PAGE_MARGIN = 20;
     .format-label { color: #3a413d; font-size: 11.5px; font-weight: 700; }
     .toggle-row { display: flex; align-items: flex-start; gap: 6px; font-size: 12px; color: #3a413d; line-height: 1.4; }
     .toggle-row input { margin-top: 2px; accent-color: var(--studio-select); }
+    .labels-place { display: flex; }
+    .labels-place .segment { flex: 1; }
+    .format-hint { font-size: 11px; color: #6b736e; line-height: 1.35; }
     .visual-actions { display: flex; align-items: center; gap: 2px; margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--studio-line); }
     .pane-search { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 6px; margin-bottom: 8px; padding: 6px 9px; border: 1px solid #d5dbd8; border-radius: 8px; background: #fff; color: var(--studio-muted); }
     .pane-search input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; font: inherit; font-size: 12.5px; }
@@ -592,6 +606,18 @@ export class DashboardStudio implements OnDestroy {
   setHigherIsBetter(higherIsBetter: boolean) {
     this.change((current) => ({ ...current, higherIsBetter }), false);
   }
+
+  /** A pie's labels in its slices, or out at its sides on fine lines. */
+  setLabelsInside(inside: boolean) {
+    this.change((current) => {
+      const next = { ...current };
+      if (inside) next.labelsInside = true;
+      else delete next.labelsInside;
+      return next;
+    }, false);
+  }
+
+  readonly hasSlices = hasSlices;
 
   move(by: number) {
     const list = [...this.visuals()];

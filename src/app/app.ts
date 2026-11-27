@@ -65,7 +65,7 @@ export class App implements OnInit {
 
   /** Until the sign-in is known nothing is shown; signed out, only the sign-in screen (Settings stays reachable to set Google up). */
   readonly ready = computed(() => this.google.status() !== null);
-  readonly gated = computed(() => this.ready() && !this.google.signedIn() && !this.url().startsWith('/settings'));
+  readonly gated = computed(() => this.ready() && !this.google.signedIn() && !/^\/(mac\/\d+\/)?settings/.test(this.url()));
 
   readonly find = signal('');
   readonly url = toSignal(
@@ -76,8 +76,8 @@ export class App implements OnInit {
     { initialValue: this.router.url },
   );
 
-  /** The UKMAC overview stands alone: no sidebar, no top bar. */
-  readonly onHome = computed(() => ['/', '/settings'].includes(this.url().split(/[?#]/)[0]));
+  /** The UKMAC overview stands alone: no sidebar, no top bar (and so do Settings and Notifications with no MAC open). */
+  readonly onHome = computed(() => ['/', '/settings', '/notifications'].includes(this.url().split(/[?#]/)[0]));
 
   /** The AI chat takes the whole window: no sidebar, no top bar. */
   readonly onChat = computed(() => /^\/mac\/\d+\/assistant/.test(this.url().split(/[?#]/)[0]));
@@ -86,6 +86,19 @@ export class App implements OnInit {
   readonly inMac = computed(() => this.url().startsWith('/mac/'));
 
   readonly openMacId = computed(() => (/^\/mac\/(\d+)/.exec(this.url()) ? (this.store.mac()?.macId ?? null) : null));
+
+  /** The MAC the rail's Weather and AI chat open: the one open, else the last one open, else the first. */
+  readonly railMacId = computed(() => {
+    const macs = this.macs.macs();
+    const last = this.store.mac()?.macId;
+    return this.openMacId() ?? (macs.some((mac) => mac.macId === last) ? last! : (macs[0]?.macId ?? null));
+  });
+
+  /** Settings opens inside the MAC when one is open (its menu and top bar stay), else on its own. */
+  readonly settingsLink = computed<unknown[]>(() => {
+    const macId = this.openMacId();
+    return macId === null ? ['/settings'] : ['/mac', macId, 'settings'];
+  });
 
   /** The MACs, as the find box narrows them. */
   readonly shownMacs = computed(() => {
@@ -188,6 +201,8 @@ export class App implements OnInit {
       if (url.includes('/zone-map')) crumbs.push({ label: 'Zone Map' });
       if (url.includes('/weather')) crumbs.push({ label: 'Weather' });
       if (url.includes('/assistant')) crumbs.push({ label: 'AI chat' });
+      if (/^\/mac\/\d+\/settings/.test(url)) crumbs.push({ label: 'Settings' });
+      if (/^\/mac\/\d+\/notifications/.test(url)) crumbs.push({ label: 'Notifications' });
       if (url.includes('/data-check')) crumbs.push({ label: 'Data Check' });
       const sheet = match[2] ? this.store.sheet(Number(match[2])) : null;
       if (sheet) crumbs.push({ label: sheet.heading }, { label: sheet.title });

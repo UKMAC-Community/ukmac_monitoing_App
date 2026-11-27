@@ -1,5 +1,8 @@
 [
   {
+    "aliases": [
+      "Seedling batch"
+    ],
     "key": "c1",
     "name": "Nursery batch",
     "required": false,
@@ -7,6 +10,9 @@
     "type": "link"
   },
   {
+    "aliases": [
+      "Chili variety"
+    ],
     "key": "c2",
     "name": "Plant type",
     "required": false,
@@ -21,6 +27,9 @@
     "type": "formula"
   },
   {
+    "aliases": [
+      "Block #"
+    ],
     "key": "c4",
     "name": "Zone plot",
     "required": true,
@@ -28,18 +37,27 @@
     "type": "link"
   },
   {
+    "aliases": [
+      "Planting date"
+    ],
     "key": "c5",
     "name": "Record date",
     "required": true,
     "type": "date"
   },
   {
+    "aliases": [
+      "Date #"
+    ],
     "key": "c6",
     "name": "Day number",
     "required": false,
     "type": "number"
   },
   {
+    "aliases": [
+      "Total chili plants planted › number"
+    ],
     "group": "Total chili plants planted",
     "key": "c7",
     "name": "Plant count",
@@ -47,6 +65,9 @@
     "type": "number"
   },
   {
+    "aliases": [
+      "Replanting plants › Date"
+    ],
     "group": "Replanting plants",
     "key": "c8",
     "name": "Replant date",
@@ -54,6 +75,9 @@
     "type": "date"
   },
   {
+    "aliases": [
+      "Replanting plants › Plant No"
+    ],
     "group": "Replanting plants",
     "key": "c9",
     "name": "Replant count",
@@ -61,6 +85,10 @@
     "type": "number"
   },
   {
+    "aliases": [
+      "Plant dead after palnting › #",
+      "Plant dead after planting › #"
+    ],
     "group": "Plant dead after planting",
     "key": "c10",
     "name": "Dead plant",
@@ -74,6 +102,9 @@
     "type": "text"
   },
   {
+    "aliases": [
+      "Others"
+    ],
     "key": "c12",
     "name": "Note",
     "required": false,

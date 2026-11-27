@@ -14,7 +14,7 @@ import {
   typeLabel,
 } from '@shared/sheet/columns';
 import { loadExcel, styleHeader, type ExcelJS } from './exceljs';
-import { fixLayout, headerNames, mergesOf, ownName, peekOf, stageOfColumns, syncHeaders, usedColumns, withGroupRow, type FileLayout, type FilePeek } from './file-layout';
+import { dateNumber, fixLayout, formulaResult, headerNames, mergesOf, ownName, peekOf, stageOfColumns, syncHeaders, usedColumns, withGroupRow, type FileLayout, type FilePeek } from './file-layout';
 import { matchByStage } from './header-match';
 
 /**
@@ -247,17 +247,21 @@ function textOf(value: ExcelJS.CellValue, column: Column | undefined, date1904: 
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
   if (value instanceof Date) {
     if (!Number.isFinite(value.getTime())) return '';
+    // A quantity the file shows as a date by mistake (5 as 1900-01-04): the number under it, for a column of numbers.
+    if (column?.type === 'number' || column?.type === 'percentage') return String(dateNumber(value, date1904) ?? '');
     // exceljs gives an Excel date as that day's midnight, UTC.
     return value.toISOString().slice(0, 10);
   }
   if (typeof value === 'object') {
     if ('richText' in value) return value.richText.map((part) => part.text).join('').trim();
     if ('error' in value) throw new ImportError(`Excel shows ${value.error} here`);
-    if ('result' in value) {
-      const result = (value as { result?: ExcelJS.CellValue }).result;
+    if ('formula' in value || 'result' in value) {
+      const result = formulaResult(value);
       return result === undefined ? '' : textOf(result as ExcelJS.CellValue, column, date1904);
     }
     if ('text' in value) return String((value as { text: unknown }).text ?? '').trim();
+    // A formula that works out to nothing is kept with no result: an empty cell.
+    if ('formula' in value || 'sharedFormula' in value) return '';
   }
   return String(value).trim();
 }

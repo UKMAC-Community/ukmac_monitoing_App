@@ -12,6 +12,7 @@ import { ChiliKpiEditor } from '@features/dashboard/chili-kpi-editor';
 import { ChiliKpiStore } from '@features/dashboard/chili-kpi-store';
 import { ChiliVersionStore, importMessage } from '@features/dashboard/chili-version-store';
 import { MacAttention } from './mac-attention';
+import { MacDays } from './mac-days';
 import { MacDialog } from './mac-dialog';
 import { JOURNEY_WIDE, JOURNEY_WIDTH, PlotJourney } from './plot-journey';
 import { Api, errorText } from '@core/api';
@@ -36,7 +37,7 @@ const HEADING_ICONS: Record<string, string> = {
 /** A MAC: where it is, and its tables under their headings. */
 @Component({
   selector: 'app-mac-page',
-  imports: [RouterLink, Icon, MacDialog, ChiliDashboardExport, ChiliDashboardVersions, ChiliKpiEditor, MacMap3d, PlotJourney, MacAttention],
+  imports: [RouterLink, Icon, MacDialog, ChiliDashboardExport, ChiliDashboardVersions, ChiliKpiEditor, MacMap3d, PlotJourney, MacAttention, MacDays],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (store.mac(); as mac) {
@@ -46,9 +47,14 @@ const HEADING_ICONS: Record<string, string> = {
           <div class="page-header-text">
             <h1 class="page-title">{{ mac.macName }} Dashboard <span class="badge neutral">{{ mac.macCode }}</span></h1>
             <p class="page-desc facts">
-              <span><app-icon name="pin" [size]="13" /> {{ mac.macLocation || 'Review this MAC.' }}</span>
-              @if (mac.latitude !== null && mac.longitude !== null) {
-                <span>{{ mac.latitude }}, {{ mac.longitude }}</span>
+              <!-- Where it is: its place by the pin, then its coordinates; with no place written, the coordinates by the pin (the web's "Review this MAC." read as a leftover). -->
+              @if (mac.macLocation) {
+                <span><app-icon name="pin" [size]="13" /> {{ mac.macLocation }}</span>
+                @if (mac.latitude !== null && mac.longitude !== null) {
+                  <span>{{ mac.latitude }}, {{ mac.longitude }}</span>
+                }
+              } @else if (mac.latitude !== null && mac.longitude !== null) {
+                <span><app-icon name="pin" [size]="13" /> {{ mac.latitude }}, {{ mac.longitude }}</span>
               }
               <span class="chip crop"><app-icon name="sprout" [size]="13" /> Chili</span>
             </p>
@@ -96,6 +102,9 @@ const HEADING_ICONS: Record<string, string> = {
             </app-mac-map-3d>
           </section>
         }
+
+        <!-- The days, Today red: a day picked, what each table has dated on it (which plots), as the tables were last read. -->
+        <app-mac-days [sheets]="store.sheets()" [macId]="mac.macId" />
 
         <!-- On the left how the tables read their Google Sheets and when each was last read; on the right what still needs filling in. -->
         <app-mac-attention [sheets]="store.sheets()" [macId]="mac.macId" />

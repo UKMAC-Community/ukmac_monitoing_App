@@ -3,6 +3,7 @@ import { computed, inject, Injectable, signal } from '@angular/core';
 import { WorkbookFormulas } from '@shared/formula/sheet-formulas';
 import type { FileLayout } from '@shared/excel/file-layout';
 import { readExcelSheets, tableFromSheet, type ExcelSheetData } from '@shared/excel/sheet-from-excel';
+import { movedTab } from './connect-plan';
 import { cellsFor, headerMapOf, matchHeaders, newColumns } from './sheet-sync';
 import { parseLinkSource, plotColumnKey, todayIso } from '@shared/sheet/columns';
 import { Api, errorText } from '../api';
@@ -60,6 +61,8 @@ export class Google {
   readonly editLinkRequest = signal(0);
   /** Bumped by the top bar's Columns button: the open table page then shows how the Google Sheet's columns fill its own. */
   readonly connectionsRequest = signal(0);
+  /** The Google Sheet is being read to show how its columns fill a table's (the top bar's Columns button shows it working). */
+  readonly connectionsBusy = signal(false);
   /** The Zone Map's Columns button: the Zones table (its sheet id) opens on how the Google Sheet's columns fill its own, as soon as its page is up. */
   readonly pendingConnections = signal<number | null>(null);
   /** Tables being read now (by sheet id). */
@@ -279,7 +282,8 @@ export class Google {
     }
   }
 
-  private async read(link: GoogleLink, shared?: SharedDownload): Promise<SyncOutcome> {
+  private async read(linked: GoogleLink, shared?: SharedDownload): Promise<SyncOutcome> {
+    let link = linked;
     const bytes = shared ? await shared.bytes : await this.api.googleDownload(link.spreadsheetId);
     // Where the tab's names and data are, if the person said when it was connected; else found as for any tab.
     const set = link.layout ? { tab: link.tabTitle, layout: link.layout } : undefined;
@@ -292,16 +296,32 @@ export class Google {
     }
     const tabs = await opening;
     const same = (name: string) => name.trim().toLowerCase() === link.tabTitle.trim().toLowerCase();
-    const data = tabs.find((tab) => tab.name === link.tabTitle) ?? tabs.find((tab) => same(tab.name));
-    if (!data) {
-      throw new Error(`The tab “${link.tabTitle}” isn't in the Google Sheet any more. Its tabs: ${tabs.map((tab) => tab.name).join(', ')}.`);
-    }
+    let data = tabs.find((tab) => tab.name === link.tabTitle) ?? tabs.find((tab) => same(tab.name));
 
     // The MAC's tables: the open ones are in memory, another MAC's are read.
     const open = this.store.mac()?.macId === link.macId;
     const book = open ? this.store.sheets() : (await this.api.getWorkbook(link.macId)).sheets;
     let sheet = book.find((item) => item.sheetId === link.sheetId);
     if (!sheet) throw new Error("The table doesn't exist any more.");
+
+    if (!data) {
+      // The tab is gone. When the sheet has one tab the table goes by now (the farm's Fungicide tab became its Pesticide tab), the
+      // link follows it, its matches kept (a layout set for the old tab is not the new one's); else the person is told.
+      const moved = movedTab(sheet, tabs, link.tabTitle);
+      if (!moved) {
+        throw new Error(`The tab “${link.tabTitle}” isn't in the Google Sheet any more. Its tabs: ${tabs.map((tab) => tab.name).join(', ')}.`);
+      }
+      link = await this.api.saveGoogleLink({
+        sheetId: link.sheetId,
+        spreadsheetId: link.spreadsheetId,
+        spreadsheetTitle: link.spreadsheetTitle,
+        tabTitle: moved.name,
+        headerMap: link.headerMap,
+        layout: null,
+      });
+      this.links.update((links) => links.map((item) => (item.sheetId === link.sheetId ? link : item)));
+      data = moved;
+    }
 
     let { matched, fresh } = matchHeaders(sheet.columns, data.headers, link.headerMap);
     const added = fresh.map((index) => data.headers[index]);

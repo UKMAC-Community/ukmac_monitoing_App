@@ -17,7 +17,7 @@ describe('Settings → Theme', () => {
     TestBed.flushEffects();
     expect([theme.accent(), theme.rowHeight(), theme.columnSpacing()]).toEqual(['blue', 'default', 'normal']);
     expect(document.documentElement.dataset['accent']).toBe('blue');
-    expect(document.documentElement.dataset['style']).toBe('classic');
+    expect(document.documentElement.dataset['style']).toBe('soft');
     expect(document.documentElement.dataset['density']).toBe('default');
     expect(document.documentElement.style.getPropertyValue('--cell-px')).toBe('16px');
   });
@@ -29,22 +29,24 @@ describe('Settings → Theme', () => {
     expect(document.documentElement.dataset['accent']).toBe('sage');
     expect(document.documentElement.dataset['density']).toBe('compact');
     expect(document.documentElement.style.getPropertyValue('--cell-px')).toBe('24px');
-    expect(JSON.parse(localStorage.getItem(THEME_KEY)!)).toEqual({ style: 'classic', accent: 'sage', rowHeight: 'compact', columnSpacing: 'wide' });
+    expect(JSON.parse(localStorage.getItem(THEME_KEY)!)).toEqual({ look: 2, style: 'soft', accent: 'sage', rowHeight: 'compact', columnSpacing: 'wide' });
     // Changing one choice leaves the others.
     theme.update({ accent: 'peach' });
-    expect(JSON.parse(localStorage.getItem(THEME_KEY)!)).toEqual({ style: 'classic', accent: 'peach', rowHeight: 'compact', columnSpacing: 'wide' });
+    expect(JSON.parse(localStorage.getItem(THEME_KEY)!)).toEqual({ look: 2, style: 'soft', accent: 'peach', rowHeight: 'compact', columnSpacing: 'wide' });
   });
 
-  it('keeps Classic for everyone who chose before the Soft look existed, and puts Soft on the page when picked', () => {
-    localStorage.setItem(THEME_KEY, JSON.stringify({ accent: 'teal', rowHeight: 'compact', columnSpacing: 'wide' }));
+  it('moves everyone who had Classic to Soft once, keeping their other choices, and keeps a look picked since', () => {
+    // Kept before Soft was the look, or when Classic was only the default: the accent and sizing stay, the look is Soft.
+    localStorage.setItem(THEME_KEY, JSON.stringify({ style: 'classic', accent: 'teal', rowHeight: 'compact', columnSpacing: 'wide' }));
     const theme = TestBed.inject(Theme);
-    expect(theme.style()).toBe('classic');
-    theme.update({ style: 'soft' });
+    expect([theme.style(), theme.accent(), theme.rowHeight(), theme.columnSpacing()]).toEqual(['soft', 'teal', 'compact', 'wide']);
+    // Classic picked afterwards (kept with the look number) stays.
+    theme.update({ style: 'classic' });
     TestBed.flushEffects();
-    expect(document.documentElement.dataset['style']).toBe('soft');
-    expect(JSON.parse(localStorage.getItem(THEME_KEY)!).style).toBe('soft');
+    expect(document.documentElement.dataset['style']).toBe('classic');
+    expect(readTheme(localStorage.getItem(THEME_KEY)).style).toBe('classic');
     theme.reset();
-    expect(theme.style()).toBe('classic');
+    expect(theme.style()).toBe('soft');
   });
 
   it('reads what was kept at the next start', () => {
@@ -65,6 +67,6 @@ describe('Settings → Theme', () => {
     expect(readTheme('not json')).toEqual(THEME_DEFAULTS);
     expect(readTheme(JSON.stringify({ accent: 'hotpink', rowHeight: 'huge', columnSpacing: 3 }))).toEqual(THEME_DEFAULTS);
     expect(readTheme(JSON.stringify({ accent: 'teal' }))).toEqual({ ...THEME_DEFAULTS, accent: 'teal' });
-    expect(readTheme(JSON.stringify({ style: 'neon' })).style).toBe('classic');
+    expect(readTheme(JSON.stringify({ look: 2, style: 'neon' })).style).toBe('soft');
   });
 });

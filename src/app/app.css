@@ -11,8 +11,27 @@
   display: none;
 }
 
+/* Folded, a stage's rows sit in the rail's one column like every other icon (no indent, no guide line, which pushed
+   them to the edge); a short rule parts one stage's rows from the last, as the system's folded section title does. */
 .sidebar.is-collapsed .nav-children {
+  margin: 2px 0 0;
+  padding: 0;
+  border-left: none;
   gap: 2px;
+}
+
+.sidebar.is-collapsed .nav-children::before {
+  content: '';
+  flex: none;
+  width: 18px;
+  height: var(--hairline);
+  margin: 6px 0;
+  background: var(--border-strong);
+}
+
+.sidebar.is-collapsed .nav-link.is-nested {
+  padding: 0;
+  border-radius: var(--radius);
 }
 
 .nav-section-label.sub {
@@ -96,10 +115,15 @@
 
 .sidebar.is-collapsed .stage-pill {
   position: absolute;
-  top: 3px;
-  right: 3px;
+  top: 2px;
+  right: 2px;
   height: auto;
   padding: 2px;
+}
+
+/* Done shows a tick (the badge's own icon size), not a ring filled solid: in the lime badge that read as a black dot. */
+.sidebar.is-collapsed .stage-pill.success {
+  padding: 1px;
 }
 
 .sidebar.is-collapsed .stage-text {

@@ -1,6 +1,6 @@
 import type { Column } from '@core/models';
 import { makeSheet } from '@shared/testing/test-helpers';
-import { activePlots, doneDateColumn, stageStatus, stageStatuses } from './stage-status';
+import { activePlots, doneDateColumn, rowStatus, stageStatus, stageStatuses, statusColumn } from './stage-status';
 
 const TODAY = '2026-11-18';
 
@@ -106,6 +106,37 @@ describe('A stage’s status, from what has been entered', () => {
       { c2: 'B1', c5: '2', c8: 'false' }, // still to do
     ]);
     expect(stageStatus(fertigation, active, TODAY)).toEqual({ state: 'in-progress', percent: 80, late: 0, detail: '3 of 5 rounds done · 1 skipped · 1 to do' });
+  });
+
+  it("reads a round's Status where the tab has a word for it, a round written as a row for each fertilizer counted once", () => {
+    // The Fertilizer tab since 2026-11-26: a row for each fertilizer of a plot's round, its item_status the row's Status.
+    const fertigation = makeSheet(7, 'Fertigation', [
+      { key: 'c1', name: 'Date', type: 'date' },
+      zone,
+      round,
+      { key: 'c8', name: 'Applied', type: 'yesno' },
+      { key: 'c6', name: 'Fertilizer', type: 'text' },
+      { key: 'c21', name: 'Status', type: 'text' },
+    ], [
+      { c2: 'A1', c5: '1', c6: 'Fish', c21: 'Applied' },
+      { c2: 'A1', c5: '1', c6: 'Urea', c21: 'Applied' },
+      { c2: 'A1', c5: '2', c6: 'Fish', c21: 'Applied' },
+      { c2: 'A1', c5: '2', c6: 'Urea', c21: 'Skipped' }, // one fertilizer left out: the round was still given
+      { c2: 'A1', c5: '3', c6: 'Fish', c21: 'Upcoming' },
+      { c2: 'A1', c5: '3', c6: 'Urea', c21: 'Upcoming' },
+      { c2: 'A2', c5: '1', c6: 'Fish', c21: 'Missed' }, // the 2nd was given: skipped
+      { c2: 'A2', c5: '1', c6: 'Urea', c21: 'Missed' },
+      { c2: 'A2', c5: '2', c6: 'Fish', c21: 'Applied' },
+      { c2: 'B1', c5: '1', c6: 'Fish', c21: 'Skipped' }, // the tab says so
+      { c2: 'B1', c5: '2', c6: 'Fish', c21: 'Missed' }, // not done in its time: late
+      { c2: 'B1', c5: '2', c6: 'Urea', c21: 'Applied' },
+    ]);
+    expect(stageStatus(fertigation, active, TODAY)).toEqual({ state: 'in-progress', percent: 71, late: 1, detail: '3 of 7 rounds done · 2 skipped · 2 to do · 1 late' });
+    // A Status of some other kind (a plot's own) is no word for a round.
+    expect(rowStatus('Applied')).toBe('done');
+    expect(rowStatus(' upcoming ')).toBe('to-do');
+    expect(rowStatus('Active')).toBeNull();
+    expect(statusColumn(fertigation)?.key).toBe('c21');
   });
 
   it('is Done once every round of a table of rounds is done', () => {

@@ -12,6 +12,7 @@ export const VISUAL_PREVIEWS: Record<StudioType, string> = {
   area: 'A trend over time, with the volume under it filled in.',
   waterfall: 'How a total builds up or falls step by step: rises green, falls red.',
   pie: "Each part's share of the whole.",
+  pie3d: "Each part's share of the whole, as a pie tilted back in 3D.",
   donut: 'Shares of a whole, with the total in the middle.',
   treemap: 'Many parts of a whole, each box sized by its value.',
   funnel: 'How a number shrinks stage by stage, from sown to harvested.',

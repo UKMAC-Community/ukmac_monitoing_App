@@ -122,6 +122,29 @@ describe('qaqcChecks', () => {
     expect(said(never)).toBe('1 plot harvested but never planted');
   });
 
+  it("takes a round's Status for done where the tab has no day, a round written as a row for each fertilizer checked once", () => {
+    // The Fertilizer tab since 2026-11-26: a row for each fertilizer of a plot's round, its item_status the row's Status.
+    const items = makeSheet(
+      7,
+      'Fertigation',
+      [col('c1', 'Date', 'date'), col('c2', 'Zone', 'link'), col('c5', 'Application'), col('c6', 'Fertilizer'), col('c21', 'Status')],
+      [
+        { c2: 'A1', c5: '1', c6: 'Fish', c21: 'Applied' },
+        { c2: 'A1', c5: '1', c6: 'Urea', c21: 'Applied' },
+        { c2: 'A1', c5: '2', c6: 'Fish', c21: 'Missed' },
+        { c2: 'A1', c5: '2', c6: 'Urea', c21: 'Missed' },
+        { c2: 'A1', c5: '3', c6: 'Fish', c21: 'Applied' },
+        { c2: 'A1', c5: '3', c6: 'Urea', c21: 'Skipped' },
+        { c2: 'A1', c5: '4', c6: 'Fish', c21: 'Upcoming' },
+      ],
+      'fertigation',
+    );
+    const skipped = line(qaqcChecks([items], TODAY), 'Fertigation', 'skipped');
+    // Four rounds, not seven rows; the 2nd named once.
+    expect(skipped.checked).toBe(4);
+    expect(texts(skipped)).toEqual(['A1: 2 not done, but the 3 is']);
+  });
+
   it('finds a round with no date while a later one is done, and a pruning past its plan (not one already skipped)', () => {
     const boxes = qaqcChecks(
       [

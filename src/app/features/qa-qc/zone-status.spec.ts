@@ -1,5 +1,5 @@
 import type { Reading, Status } from './analysis-readings';
-import { countScale, shareOf, zoneStatuses } from './zone-status';
+import { countScale, redZones, roundShare, shareOf, type ZoneStatus, zoneStatuses } from './zone-status';
 
 const reading = (status: Status): Reading => ({ stage: '1', check: 'Leaf', label: 'Leaf', target: '', status, result: '' });
 const readings = (...statuses: Status[]) => statuses.map(reading);
@@ -38,6 +38,27 @@ describe('the QA/QC checks by zone number', () => {
     expect(shareOf(50, 200)).toBe('25.0%');
     expect(shareOf(1, 3)).toBe('33.3%');
     expect(shareOf(0, 0)).toBe('');
+  });
+
+  it('rounds a share to a whole per cent for reading at a glance, never to none or all when it isn\'t', () => {
+    expect(roundShare(226, 277)).toBe('82%');
+    expect(roundShare(0, 277)).toBe('0%');
+    expect(roundShare(5, 5)).toBe('100%');
+    expect(roundShare(1, 1000)).toBe('<1%');
+    expect(roundShare(999, 1000)).toBe('>99%');
+    expect(roundShare(0, 0)).toBe('');
+  });
+
+  it('says where the red checks are, and which zone has the largest share when every zone has some', () => {
+    const zone = (name: string, RED: number, total = 10): ZoneStatus => ({ zone: name, GREEN: total - RED, YELLOW: 0, RED, total });
+    expect(redZones([])).toBe('');
+    expect(redZones([zone('1', 0), zone('2', 0)])).toBe('No zone has a red check.');
+    expect(redZones([zone('1', 0), zone('3', 2)])).toBe('Red checks are in zone 3.');
+    expect(redZones([zone('1', 0), zone('3', 2), zone('5', 1), zone('9', 1)])).toBe('Red checks are in zones 3, 5 and 9.');
+    expect(redZones([zone('1', 0), zone('3', 2), zone('', 1)])).toBe('Red checks are in zone 3 and the plots with no zone number.');
+    expect(redZones([zone('1', 3)])).toBe('Red checks are in zone 1.');
+    expect(redZones([zone('1', 1), zone('2', 3), zone('3', 2)])).toBe('Every zone has red checks; the largest share is in zone 2 (30%).');
+    expect(redZones([zone('1', 3), zone('2', 6, 20)])).toBe('Every zone has red checks; the largest share is in zones 1 and 2 (30%).');
   });
 
   it('orders zone numbers as numbers: 2 before 10', () => {

@@ -106,10 +106,12 @@ export function cellsFor(
   let problems = 0;
   let skipped = 0;
   const rows: Cells[] = [];
-  for (const row of data.rows) {
+  for (const [at, row] of data.rows.entries()) {
     const cells: Cells = {};
     for (const [index, column] of matched) {
-      const raw = (row[index] ?? '').trim();
+      // A quantity the sheet shows as a date by mistake (5 as 1900-01-04): a column of numbers reads the number under it.
+      const numeric = column.type === 'number' || column.type === 'percentage';
+      const raw = ((numeric && data.dateNumbers?.get(`${at}:${index}`)) || (row[index] ?? '')).trim();
       if (!raw) continue;
       const checked = checkCell(column, raw, options.get(column.key));
       cells[column.key] = checked.value;

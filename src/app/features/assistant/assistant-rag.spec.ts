@@ -64,7 +64,8 @@ describe('counting', () => {
     expect(rag.queries[0].title).toBe('Count of Plot in Zones');
     expect(rag.queries[0].lines).toEqual(['6 plots in total', 'By Zone — A: 3', 'By Zone — B: 2', 'By Zone — C: 1']);
     expect(rag.context).toContain('QUERY RESULTS');
-    expect(rag.direct).toBeNull();
+    // An exact count: the app says it itself, not the model.
+    expect(rag.direct).toBe('**6** plots in Zones, by Zone:\n- A: 3\n- B: 2\n- C: 1');
   });
   it('counts the records of a table, filtered by a value it names', () => {
     const rag = ask('how many ripe harvests are there?');
@@ -160,7 +161,7 @@ describe('what happened, and what does not fit', () => {
 describe('a question the queries cannot take', () => {
   it('searches the records for its words, else says it found nothing itself', () => {
     expect(ask('tell me about A2').queries[0].title).toContain('Searched');
-    const none = ask('hello there');
+    const none = ask('blue moon cheese');
     expect(none.found).toBe(false);
     expect(none.direct).toContain("couldn't find anything");
   });
@@ -174,17 +175,18 @@ describe('a question the queries cannot take', () => {
     const first = ask('how many zone plot in zone A');
     const next = ask('tell me in detail', first.carry);
     expect(next.found).toBe(true);
-    expect(next.direct).toBeNull();
     expect(next.understood[0]).toContain('Following on from: how many zone plot in zone A');
     expect(next.context).toContain('A1');
+    expect(next.direct).toBe('There are **3** plots in Zones with Zone A.\nPlots: A1, A2, A3');
   });
   it('keeps up through a whole conversation, as asked on the Zones table', () => {
     const one = ask('How many zone in this');
     const two = ask('how many zone plot', one.carry);
     const three = ask('tell me what zone plot there', two.carry);
     const four = ask('tell me in detail', three.carry);
-    for (const rag of [one, two, three, four]) expect(rag.direct).toBeNull();
+    for (const rag of [one, two, three, four]) expect(rag.found).toBe(true);
     expect(three.queries[0].lines.join(' ')).toContain('A1');
+    expect(three.direct).toContain('Plots: A1, A2, A3, B1, B2, C1');
     expect(four.understood[0]).toContain('Following on from');
     expect(four.context).toContain('A1');
   });
@@ -192,5 +194,59 @@ describe('a question the queries cannot take', () => {
     const first = ask('how many plots in zone A');
     const next = ask('total harvest yield in November, for every zone', first.carry);
     expect(next.understood.join(' ')).not.toContain('Following on');
+  });
+});
+
+describe('the app says exact results itself, and lists what a follow-up asks for', () => {
+  // Zones with a status: four plots Active, in three zones.
+  const statusZones = makeSheet(
+    1,
+    'Zones',
+    [col('a', 'ID', { type: 'number' }), col('b', 'Zone'), col('c', 'Plot'), col('d', 'Plot status')],
+    [
+      { a: '1', b: 'A', c: 'A1', d: 'Active' },
+      { a: '2', b: 'A', c: 'A2', d: 'Active' },
+      { a: '3', b: 'A', c: 'A3', d: 'Water' },
+      { a: '4', b: 'B', c: 'B1', d: 'Active' },
+      { a: '5', b: 'B', c: 'B2', d: 'Unused' },
+      { a: '6', b: 'C', c: 'C1', d: 'Active' },
+    ],
+    'zones',
+  );
+  const farm = [statusZones, planting, harvest, progress];
+  const chat = (question: string, before: Parameters<typeof runRag>[3] = null) => runRag(question, farm, TODAY, before);
+
+  it('as asked on the AI chat: how many zones are active, list them, list "that 165", then hello', () => {
+    const one = chat('how many zone active');
+    // "Zone" often means the plots here: the plots that are Active, then the zones they are in.
+    expect(one.direct).toBe('**4** plots in Zones with Plot status Active, in **3** zones:\n- A: 2 plots\n- B: 1 plot\n- C: 1 plot');
+    const two = chat('list me all that is that', one.carry);
+    expect(two.understood[0]).toContain('Following on from: how many zone active');
+    expect(two.direct).toContain('Plots: A1, A2, B1, C1');
+    const three = chat('list me that 165', two.carry);
+    expect(three.direct).toContain('Plots: A1, A2, B1, C1');
+    expect(three.understood.join(' ')).not.toContain('Days:');
+    const four = chat('hello', three.carry);
+    expect(four.direct).toMatch(/^Hello! Ask me about the tables/);
+    expect(four.direct).toContain('- How many plots are in each zone?');
+    expect(four.direct).toContain('- What happened on 20/11/2026?');
+    expect(four.queries).toEqual([]);
+    // A greeting does not lose the conversation: the next follow-up still has the one before it.
+    expect(four.carry).toEqual(three.carry);
+  });
+
+  it('a greeting with a question in it is a question', () => {
+    const rag = chat('hello, how many plots in zone A');
+    expect(rag.direct).toContain('**3** plots');
+    expect(chat('thanks').direct).toBe("You're welcome! Ask me anything else about the tables.");
+    expect(chat('what can you do').direct).toMatch(/^I answer questions about the tables/);
+  });
+
+  it('totals, the most, a summary and what happened on a day are said by the app, laid out to read', () => {
+    expect(chat('total harvest yield in November').direct).toBe('The total of Harvest yield in Harvest in November is **435**, from 5 records.');
+    expect(chat('what is the highest harvest yield').direct).toMatch(/^The highest Harvest yield in Harvest \(of 7 records\):\n- A2 · 03\/11\/2026: 300/);
+    expect(chat('harvest').direct).toMatch(/^Harvest has \*\*7\*\* records\./);
+    // What happened on a day: the records by table, a line for each, said by the app (a small model retold them as one paragraph).
+    expect(chat('what happened on 2 Nov').direct).toMatch(/^I found \*\*2 records\*\* for the day 02\/11\/2026, in \d tables?\.\n\n### /);
   });
 });

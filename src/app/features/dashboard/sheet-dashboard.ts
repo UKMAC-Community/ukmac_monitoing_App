@@ -128,7 +128,7 @@ interface CardView {
               } @else {
                 <div class="chart-row">
                   <div class="chart-main">
-                    <app-kpi-chart [points]="chart.points" [series]="chart.series" [visual]="chart.kpi.visual" [timeline]="!!chart.kpi.timeline" [fit]="print()" [totalLine]="!!chart.kpi.totalLine" [zoneColours]="!!chart.kpi.zoneColours" [decimals]="chart.kpi.decimals" [label]="kpiTitle(chart.kpi)" [value]="chart.value" [goal]="chart.kpi.goal" [pickable]="!selectable() && chart.kpi.visual !== 'gauge'" [selected]="lit(chart.kpi.id, chart.kpi.groupBy, chart.kpi.groupPart)" (groupClick)="clickGroup(chart.kpi.id, chart.kpi.groupBy, chart.kpi.groupPart, $event)" />
+                    <app-kpi-chart [points]="chart.points" [series]="chart.series" [visual]="chart.kpi.visual" [timeline]="!!chart.kpi.timeline" [fit]="print()" [totalLine]="!!chart.kpi.totalLine" [zoneColours]="!!chart.kpi.zoneColours" [labelsInside]="!!chart.kpi.labelsInside" [decimals]="chart.kpi.decimals" [label]="kpiTitle(chart.kpi)" [value]="chart.value" [goal]="chart.kpi.goal" [pickable]="!selectable() && chart.kpi.visual !== 'gauge'" [selected]="lit(chart.kpi.id, chart.kpi.groupBy, chart.kpi.groupPart)" (groupClick)="clickGroup(chart.kpi.id, chart.kpi.groupBy, chart.kpi.groupPart, $event)" />
                   </div>
                 </div>
               }
@@ -285,6 +285,8 @@ interface CardView {
     .tile.is-selected, .tile.is-selected:hover { outline-color: var(--accent); }
     .tile header { min-height: 22px; padding-right: 4px; }
     .tile header.has-switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    /* A summary's switch (By date | By zone number) stands in for its title: on the right, as a chart's switch is. */
+    .tile.summary header.has-switch { justify-content: flex-end; }
     .tile h3 {
       font-size: 13.5px; font-weight: 600; line-height: 1.3; color: var(--text); letter-spacing: -0.012em;
       overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
@@ -492,7 +494,7 @@ export class SheetDashboard {
   /** What a chart with nothing in it yet asks for, in Edit dashboard. */
   emptyHint(visual: Kpi['visual']) {
     if (visual === 'gauge') return 'Tick a number in Data for the dial to show.';
-    const one = visual === 'pie' || visual === 'donut' ? 'slices' : visual === 'treemap' ? 'boxes' : visual === 'funnel' ? 'stages' : visual === 'radar' ? 'spokes' : 'bars';
+    const one = visual === 'pie' || visual === 'pie3d' || visual === 'donut' ? 'slices' : visual === 'treemap' ? 'boxes' : visual === 'funnel' ? 'stages' : visual === 'radar' ? 'spokes' : 'bars';
     return `Tick fields in Data: one for the ${one}, a number to show.`;
   }
 

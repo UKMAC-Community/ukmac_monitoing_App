@@ -114,3 +114,40 @@ describe('cross-filter (a click on a group)', () => {
     expect(summaryResult(formulas, qc, summary)!.rows.every((row) => typeof row.key === 'string')).toBe(true);
   });
 });
+
+describe('the Zones dashboard: plant capacity', () => {
+  const cols = [
+    { key: 'c1', name: 'Zone', type: 'text' as const },
+    { key: 'c2', name: 'Plot', type: 'text' as const },
+    { key: 'c3', name: 'Plant capacity', type: 'number' as const },
+  ];
+  const titles = (sheetRows: Record<string, string>[]) => {
+    const board = suggestedDashboard(makeSheet(1, 'Zones', cols, sheetRows, 'zones'));
+    return { kpis: board.kpis.map((kpi) => kpi.title), measures: board.summaries[0].measures.map((item) => item.label) };
+  };
+
+  it('leaves it out while no zone has a capacity (it would be zeros over a flat chart)', () => {
+    const shown = titles([{ c1: 'A', c2: 'A1', c3: '0' }, { c1: 'B', c2: 'B1' }]);
+    expect(shown.kpis).toEqual(['Zones', 'Plots']);
+    expect(shown.measures).toEqual(['Plots']);
+  });
+
+  it('shows it, as a card, a chart and a column, once some zone has one', () => {
+    const shown = titles([{ c1: 'A', c2: 'A1', c3: '1,200' }, { c1: 'B', c2: 'B1' }]);
+    expect(shown.kpis).toEqual(['Zones', 'Plots', 'Plant capacity', 'Plant capacity by zone']);
+    expect(shown.measures).toEqual(['Plots', 'Plant capacity']);
+  });
+});
+
+describe('the Batch dashboard', () => {
+  it('draws the batches by variety as columns, as Nursery Progress draws its batches, with no switch to a donut or a pie', () => {
+    const cols = [
+      { key: 'c1', name: 'Batch number', type: 'text' as const },
+      { key: 'c2', name: 'Variety name', type: 'text' as const },
+    ];
+    const board = suggestedDashboard(makeSheet(1, 'Batch', cols, [{ c1: 'B1', c2: 'RED SKY 86' }], 'batches'));
+    const chart = board.kpis.find((kpi) => kpi.title === 'Batches by variety');
+    expect(chart?.visual).toBe('column');
+    expect(chart?.views).toBeUndefined();
+  });
+});

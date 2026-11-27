@@ -42,20 +42,59 @@ struct Step {
     tables: &'static [&'static str],
     /// Columns a table has of its own (not its template's) that it takes out when nothing is in them: (template, column name).
     drop: &'static [(&'static str, &'static str)],
+    /// Of `tables`, those whose template columns are put in the template's order when one of the table's own columns became
+    /// the template's (a column of the person's own stays where it is): a tab's headers Sync had added at the end, in the
+    /// tab's order, then read as the table made new does.
+    ordered: &'static [&'static str],
+    /// Headers of a tab that a table's Google link leaves out from then on: (template, header). A tab's header that is a
+    /// column's own name but means something else there (the Fertilizer and Pesticide tabs' `zone`, ZONE1, beside their `block`,
+    /// the plot the Zone column holds) would otherwise fill that column, ahead of the header that should. A link that has the
+    /// header fill some other column keeps it.
+    left_out: &'static [(&'static str, &'static str)],
 }
 
 const STEPS: &[Step] = &[
     // 1 (the update after 0.1.13): Fertigation, Pruning and Pesticides read the farm sheet's Fertilizer, Pruning and Fungicide
     // tabs column by column (0.1.13 gave them Date, Zone and Note only); Fertilizer's `applied` (TRUE/FALSE) is Fertigation's
     // Applied, not its Date; Pruning's Plants answers to "Plants Eligible for Pruning", as the tab names it now.
-    Step { tables: &["fertigation", "pruning", "pesticides"], drop: &[] },
+    Step { tables: &["fertigation", "pruning", "pesticides"], drop: &[], ordered: &[], left_out: &[] },
     // 2: Plant Progress has the farm sheet's two-line header: Plant count under "Total chili plants planted", the replant date and
     // count under "Replanting plants", Dead plant under "Plant dead after planting". The columns keep their keys and values
     // (a column of the table that the template now has in a group is that column).
-    Step { tables: &["zone-records"], drop: &[] },
+    Step { tables: &["zone-records"], drop: &[], ordered: &[], left_out: &[] },
     // 3: Harvest's "Main file link:", a note's label an older Harvest tab had among its headers (Sync made it a column; the
     // tab has Zone Plot, Chili Type, Date Harvest and Harvest Yield now), goes.
-    Step { tables: &[], drop: &[("harvest", "Main file link:")] },
+    Step { tables: &[], drop: &[("harvest", "Main file link:")], ordered: &[], left_out: &[] },
+    // 4: Plant Progress answers to the farm sheet's own headers (Seedling batch, Chili variety, Block #, Planting date, Date #, the
+    // header of each group, Others), so a tab is matched without anyone pointing at it; the Replant date and count a Connect had
+    // crossed (the sheet's "Replanting plants › Date" went to the count) are put the right way round.
+    Step { tables: &["zone-records"], drop: &[], ordered: &[], left_out: &[] },
+    // 5: Fertigation reads the farm sheet's Fertilizer tab as it is now, a row for each fertilizer of a plot's round (item_id,
+    // record_id, block, application_no, component, planned_qty, planned_unit, applied_qty, applied_unit, planned_qty_std,
+    // applied_qty_std, std_unit, item_status): the block is its Zone, the component its Fertilizer, what was applied its Quantity,
+    // and the rest get columns of their own. The columns a Sync had made for those headers become (or fold into) them, in the
+    // template's order (what was applied beside its unit, not ahead of what was planned).
+    Step { tables: &["fertigation"], drop: &[], ordered: &["fertigation"], left_out: &[] },
+    // 6: Pesticides reads the farm sheet's Pesticide tab (spray_id, block, zone, caretaker, program, round_no, applied_date, target,
+    // active_ingredient, ingredient_type, dosage_qty, dosage_unit, dosage_std, std_unit, situation, situation_group_id, status): the
+    // block is its Zone, round_no its Application, target its Disease, applied_date its Date, dosage_qty its Dose, and the rest get
+    // columns of their own, in the template's order. The Fungicide tab's names are still read.
+    Step { tables: &["pesticides"], drop: &[], ordered: &["pesticides"], left_out: &[] },
+    // 7: Fertigation also has the farm sheet's Planned date (beside the Date it was applied) and its Noted, for a tab that has them.
+    // Added in the template's order; a table that has neither keeps its columns as they are.
+    Step { tables: &["fertigation"], drop: &[], ordered: &[], left_out: &[] },
+    // 8: The farm sheet as it is on 2026-11-27. Its Fertilizer tab has a row for each item of a plot's round: item_id, season_code,
+    // site_code, zone, block, batch, caretaker, planting_date, application_no, planned_date, actual_date, days_late and
+    // application_status (Status). Its Pesticide tab has the day planned and how late beside the day done: spray_id, block, zone,
+    // caretaker, round_no, planned_date, actual_date, days_late, target, active_ingredient, ingredient_type, dosage_qty,
+    // dosage_unit, dosage_std, std_unit, situation, status. Both say a plot's `zone` (ZONE1) before or after its `block`: the
+    // links leave `zone` out, so the plot column is filled by `block` whatever the order.
+    Step {
+        tables: &["fertigation", "pesticides"],
+        drop: &[],
+        ordered: &[],
+        left_out: &[("fertigation", "zone"), ("pesticides", "zone")],
+    },
 ];
 
 pub fn run(conn: &mut Connection) -> rusqlite::Result<()> {
@@ -69,6 +108,8 @@ pub fn run(conn: &mut Connection) -> rusqlite::Result<()> {
     }
     let keys: HashSet<&str> = STEPS[taken..].iter().flat_map(|step| step.tables.iter().copied()).collect();
     let drops: Vec<(&str, &str)> = STEPS[taken..].iter().flat_map(|step| step.drop.iter().copied()).collect();
+    let ordered: HashSet<&str> = STEPS[taken..].iter().flat_map(|step| step.ordered.iter().copied()).collect();
+    let left_out: Vec<(&str, &str)> = STEPS[taken..].iter().flat_map(|step| step.left_out.iter().copied()).collect();
     let tx = conn.transaction()?;
     let sheets: Vec<(i64, String)> = {
         let mut statement = tx.prepare("SELECT sheet_id, template_key FROM sheets WHERE template_key IS NOT NULL ORDER BY sheet_id")?;
@@ -79,12 +120,16 @@ pub fn run(conn: &mut Connection) -> rusqlite::Result<()> {
     };
     let mut resync = Vec::new();
     for (sheet_id, key) in sheets {
-        if keys.contains(key.as_str()) && upgrade_table(&tx, sheet_id, &key)? {
+        if keys.contains(key.as_str()) && upgrade_table(&tx, sheet_id, &key, ordered.contains(key.as_str()))? {
             resync.push(sheet_id);
         }
         let names: Vec<&str> = drops.iter().filter(|(table, _)| *table == key).map(|(_, name)| *name).collect();
         if !names.is_empty() {
             drop_columns(&tx, sheet_id, &key, &names)?;
+        }
+        let headers: Vec<&str> = left_out.iter().filter(|(table, _)| *table == key).map(|(_, header)| *header).collect();
+        if !headers.is_empty() && leave_out_headers(&tx, sheet_id, &headers)? && !resync.contains(&sheet_id) {
+            resync.push(sheet_id);
         }
     }
     if !resync.is_empty() {
@@ -253,8 +298,60 @@ fn drop_columns(tx: &Transaction, sheet_id: i64, template_key: &str, names: &[&s
     Ok(())
 }
 
-/// Brings one table up to its template. True when it is read from Google and changed (so it should be read again).
-fn upgrade_table(tx: &Transaction, sheet_id: i64, template_key: &str) -> rusqlite::Result<bool> {
+/// A table's Google link leaves these headers out from then on (written as `""` in its header map), unless it has one fill a
+/// column other than the table's plot (its link to Zones). True when a header that had filled the plot column was taken from
+/// it: the table's rows have that header's values in the plot, so it should be read again.
+fn leave_out_headers(tx: &Transaction, sheet_id: i64, headers: &[&str]) -> rusqlite::Result<bool> {
+    let Some(text) = tx
+        .query_row("SELECT header_map FROM google_links WHERE sheet_id = ?1", [sheet_id], |row| row.get::<_, String>(0))
+        .optional()?
+    else {
+        return Ok(false);
+    };
+    let mut map: Map<String, Value> = serde_json::from_str(&text).unwrap_or_default();
+    let columns: Vec<Column> = tx
+        .query_row("SELECT columns FROM sheets WHERE sheet_id = ?1", [sheet_id], |row| row.get::<_, String>(0))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    let plot: Option<String> = columns
+        .iter()
+        .find(|column| column.col_type == "link" && column.source.as_deref().is_some_and(|source| normalize(source) == normalize(template::ZONE_SOURCE)))
+        .map(|column| column.key.clone());
+    let mut changed = false;
+    let mut took_the_plot = false;
+    for header in headers {
+        let found: Vec<String> = map.keys().filter(|name| normalize(name) == normalize(header)).cloned().collect();
+        match found.first() {
+            None => {
+                map.insert(header.to_string(), Value::String(String::new()));
+                changed = true;
+            }
+            Some(name) => {
+                let key = map[name].as_str().unwrap_or("").to_string();
+                if key.is_empty() {
+                    continue;
+                }
+                if plot.as_deref() == Some(key.as_str()) {
+                    map.insert(name.clone(), Value::String(String::new()));
+                    changed = true;
+                    took_the_plot = true;
+                }
+            }
+        }
+    }
+    if changed {
+        tx.execute(
+            "UPDATE google_links SET header_map = ?1 WHERE sheet_id = ?2",
+            params![Value::Object(map).to_string(), sheet_id],
+        )?;
+    }
+    Ok(took_the_plot)
+}
+
+/// Brings one table up to its template (`in_order`: see `Step::ordered`). True when it is read from Google and changed (so
+/// it should be read again).
+fn upgrade_table(tx: &Transaction, sheet_id: i64, template_key: &str, in_order: bool) -> rusqlite::Result<bool> {
     let Some(template) = template::chili_template().into_iter().find(|sheet| sheet.key == template_key).map(|sheet| sheet.columns) else {
         return Ok(false);
     };
@@ -302,6 +399,8 @@ fn upgrade_table(tx: &Transaction, sheet_id: i64, template_key: &str) -> rusqlit
     let mut map_changed = false;
     // The template's columns this update gave the table (added, or one of its own made the template's).
     let mut given: HashSet<String> = HashSet::new();
+    // One of the table's own columns was made the template's: it stands where Sync had put it, not where the template has it.
+    let mut made_from_own = false;
     let is_template = |column: &Column| template.iter().any(|item| same_column(column, item));
     let filled = |rows: &[(i64, Map<String, Value>, bool)], key: &str| rows.iter().any(|(_, data, _)| has_value(data.get(key)));
     let mut last: Option<String> = columns.iter().find(|column| column.auto).map(|column| column.key.clone());
@@ -377,6 +476,7 @@ fn upgrade_table(tx: &Transaction, sheet_id: i64, template_key: &str) -> rusqlit
                         }
                     }
                     changed = true;
+                    made_from_own = true;
                     given.insert(stray.clone());
                     stray.clone()
                 } else {
@@ -400,6 +500,18 @@ fn upgrade_table(tx: &Transaction, sheet_id: i64, template_key: &str) -> rusqlit
         }
     }
 
+    // The template's columns in the template's order, in the places they have between them (a column of the person's own stays
+    // where it is).
+    if in_order && made_from_own {
+        let order = |column: &Column| template.iter().position(|item| same_column(column, item));
+        let places: Vec<usize> = columns.iter().enumerate().filter(|(_, column)| !column.auto && order(column).is_some()).map(|(at, _)| at).collect();
+        let mut sorted: Vec<Column> = places.iter().map(|at| columns[*at].clone()).collect();
+        sorted.sort_by_key(|column| order(column));
+        for (at, column) in places.into_iter().zip(sorted) {
+            columns[at] = column;
+        }
+    }
+
     // The link's remembered headers, to the columns that answer to them now.
     if read_from_google {
         let answering = |header: &str| -> Option<Column> {
@@ -407,6 +519,25 @@ fn upgrade_table(tx: &Transaction, sheet_id: i64, template_key: &str) -> rusqlit
             let found: Vec<&Column> = columns.iter().filter(|column| is_template(column) && names_of(column).contains(&name)).collect();
             (found.len() == 1).then(|| found[0].clone())
         };
+        // Two headers that went to each other's columns (a Replant date and count crossed when they were paired) swap back: neither
+        // can move alone, as the other still fills its column.
+        let keyed = |map: &Map<String, Value>, header: &str| map.get(header).and_then(Value::as_str).unwrap_or("").to_string();
+        let all: Vec<String> = header_map.keys().cloned().collect();
+        for a in &all {
+            let (Some(want_a), have_a) = (answering(a), keyed(&header_map, a)) else { continue };
+            if have_a.is_empty() || have_a == want_a.key {
+                continue;
+            }
+            for b in all.iter().filter(|b| *b != a) {
+                let Some(want_b) = answering(b) else { continue };
+                if keyed(&header_map, b) == want_a.key && have_a == want_b.key {
+                    header_map.insert(a.clone(), Value::String(want_a.key.clone()));
+                    header_map.insert(b.clone(), Value::String(want_b.key.clone()));
+                    map_changed = true;
+                    break;
+                }
+            }
+        }
         let headers: Vec<String> = header_map.keys().cloned().collect();
         for header in headers {
             let Some(target) = answering(&header) else { continue };
@@ -676,7 +807,15 @@ mod tests {
         let mut conn = as_0_1_13_left_it();
         run(&mut conn).unwrap();
 
-        assert_eq!(names(&conn, 9), ["ID", "Date", "Zone", "Application", "Disease", "Chemical", "Dose", "Note"]);
+        // (Steps 6 and 8 then gave Pesticides the Pesticide tab's columns, each after the template's column before it, the table's own
+        // Note after them.)
+        assert_eq!(
+            names(&conn, 9),
+            [
+                "ID", "Date", "Zone", "Application", "Disease", "Planned date", "Days late", "Chemical", "Dose", "Unit", "Ingredient type", "Dose std",
+                "Std unit", "Program", "Caretaker", "Situation", "Situation group", "Status", "Spray", "Note"
+            ]
+        );
         let map = header_map(&conn, 9);
         for (header, column) in [("application_round", "Application"), ("target_fungi", "Disease"), ("active_ingredients", "Chemical"), ("dosage", "Dose")] {
             assert_eq!(map[header].as_str(), Some(key_of(&conn, 9, column).as_str()), "{header}");
@@ -691,14 +830,24 @@ mod tests {
         let mut conn = as_0_1_13_left_it();
         run(&mut conn).unwrap();
 
-        assert_eq!(names(&conn, 7), ["ID", "Date", "Zone", "Application", "Applied", "Fertilizer", "Quantity", "Note"]);
+        assert_eq!(
+            names(&conn, 7),
+            [
+                "ID", "Planned date", "Date", "Zone", "Application", "Applied", "Fertilizer", "Planned quantity", "Planned unit", "Quantity", "Unit",
+                "Planned std", "Applied std", "Std unit", "Status", "Days late", "Planting date", "Batch", "Caretaker", "Season", "Site", "Item",
+                "Record", "Note"
+            ]
+        );
         let applied = columns_of(&conn, 7).into_iter().find(|column| column.name == "Applied").unwrap();
         assert_eq!(applied.col_type, "yesno");
         // New keys after the ones it had, never one handed out before.
         let keys: Vec<String> = columns_of(&conn, 7).into_iter().map(|column| column.key).collect();
-        assert_eq!(keys, ["c4", "c1", "c2", "c5", "c6", "c7", "c8", "c3"]);
+        assert_eq!(
+            keys,
+            ["c4", "c5", "c1", "c2", "c6", "c7", "c8", "c9", "c10", "c11", "c12", "c13", "c14", "c15", "c16", "c17", "c18", "c19", "c20", "c21", "c22", "c23", "c24", "c3"]
+        );
         let next: i64 = conn.query_row("SELECT next_key FROM sheets WHERE sheet_id = 7", [], |row| row.get(0)).unwrap();
-        assert_eq!(next, 9);
+        assert_eq!(next, 25);
     }
 
     #[test]
@@ -730,6 +879,8 @@ mod tests {
             let mut list: Vec<Value> = columns
                 .into_iter()
                 .filter(|column| column.name != "Applied" && column.name != "Plants Eligible for Pruning")
+                // Nor what Fertigation has had since step 5 (the Fertilizer tab's row for each fertilizer).
+                .filter(|column| !["Planned quantity", "Planned unit", "Unit", "Planned std", "Applied std", "Std unit", "Status", "Item", "Record"].contains(&column.name.as_str()))
                 .map(|mut column| {
                     // As the table was made: before the new other names.
                     column.aliases.retain(|alias| !alias.to_lowercase().contains("eligible"));
@@ -767,6 +918,225 @@ mod tests {
         assert!(!rows[0].contains_key("c1"));
         let date = columns_of(&conn, 7).into_iter().find(|column| column.name == "Date").unwrap();
         assert!(!date.aliases.iter().any(|alias| alias == "Applied"));
+    }
+
+    /// A Fertigation table as 0.1.16 left it once a Sync had read the Fertilizer tab's new layout (a row for each fertilizer of a
+    /// plot's round): the template's columns as they were, empty, and beside them a column Sync made for each of the tab's
+    /// headers, typed from what it read (an amount the tab shows as a date a date, one beside an empty formula text).
+    #[test]
+    fn fertigation_takes_the_fertilizer_tab_s_row_for_each_fertilizer() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        db::migrate_for_tests(&mut conn);
+        conn.execute("INSERT INTO macs (mac_uuid, mac_name, mac_code) VALUES ('u', 'Pursat', 'MAC-001')", []).unwrap();
+        let mut columns = vec![
+            column("c4", "ID", "number"),
+            column("c1", "Date", "date"),
+            column("c2", "Zone", "link"),
+            column("c5", "Application", "text"),
+            column("c8", "Applied", "yesno"),
+            column("c6", "Fertilizer", "text"),
+            column("c7", "Quantity", "number"),
+        ];
+        columns[0]["auto"] = Value::Bool(true);
+        columns[2]["source"] = Value::String("'Zones'[Plot]".into());
+        let made_by_sync = [
+            ("c9", "item_id", "number"),
+            ("c10", "record_id", "number"),
+            ("c11", "block", "text"),
+            ("c12", "application_no", "number"),
+            ("c13", "component", "text"),
+            ("c14", "planned_qty", "number"),
+            ("c15", "planned_unit", "text"),
+            ("c16", "applied_qty", "text"),
+            ("c17", "applied_unit", "text"),
+            ("c18", "planned_qty_std", "date"),
+            ("c19", "applied_qty_std", "text"),
+            ("c20", "std_unit", "text"),
+            ("c21", "item_status", "text"),
+        ];
+        columns.extend(made_by_sync.iter().map(|(key, name, col_type)| column(key, name, col_type)));
+        add_table(&conn, 7, "Fertigation", "fertigation", Value::Array(columns), 22);
+        add_rows(
+            &conn,
+            7,
+            &[
+                serde_json::json!({
+                    "c4": "1", "c9": "1", "c10": "1", "c11": "A49", "c12": "1", "c13": "Fish", "c14": "5", "c15": "L", "c16": "5", "c17": "L",
+                    "c18": "1900-01-04", "c19": "5", "c20": "L", "c21": "Applied"
+                }),
+                serde_json::json!({
+                    "c4": "2", "c9": "2", "c10": "9", "c11": "A50", "c12": "3", "c13": "Urea", "c14": "1", "c15": "kg", "c18": "1", "c20": "kg", "c21": "Upcoming"
+                }),
+            ],
+        );
+        add_link(
+            &conn,
+            7,
+            "Fertilizer",
+            Value::Object(made_by_sync.iter().map(|(key, name, _)| (name.to_string(), Value::String(key.to_string()))).collect()),
+        );
+        // It has taken every step before this one.
+        conn.execute("INSERT INTO settings (key, value) VALUES (?1, '4')", [STEP_KEY]).unwrap();
+
+        run(&mut conn).unwrap();
+
+        // Each of the tab's headers has the template's column, named as the farm says it: none is left under the tab's own name.
+        let after = columns_of(&conn, 7);
+        let template = template::chili_template().into_iter().find(|sheet| sheet.key == "fertigation").unwrap().columns;
+        assert_eq!(after.len(), template.len(), "{:?}", names(&conn, 7));
+        for item in template.iter().filter(|column| !column.auto) {
+            let found: Vec<&Column> = after.iter().filter(|column| column.name == item.name).collect();
+            assert_eq!(found.len(), 1, "{}", item.name);
+            assert_eq!((&found[0].col_type, &found[0].aliases), (&item.col_type, &item.aliases), "{}", item.name);
+        }
+        // The block, the round, the fertilizer and what was applied went into the columns the table had for them (their keys
+        // kept); the others are the columns Sync made, renamed and typed (an amount is a number again).
+        let key = |name: &str| key_of(&conn, 7, name);
+        assert_eq!((key("Zone"), key("Application"), key("Fertilizer"), key("Quantity")), ("c2".into(), "c5".into(), "c6".into(), "c7".into()));
+        // In the template's order (what was applied beside its unit), not as Sync had added them.
+        assert_eq!(
+            names(&conn, 7),
+            [
+                "ID", "Planned date", "Date", "Zone", "Application", "Applied", "Fertilizer", "Planned quantity", "Planned unit", "Quantity", "Unit",
+                "Planned std", "Applied std", "Std unit", "Status", "Days late", "Planting date", "Batch", "Caretaker", "Season", "Site", "Item",
+                "Record", "Note"
+            ]
+        );
+        assert_eq!((key("Planned quantity"), key("Planned std"), key("Status"), key("Item"), key("Record")), ("c14".into(), "c18".into(), "c21".into(), "c9".into(), "c10".into()));
+        let rows = cells(&conn, 7);
+        assert_eq!((rows[0]["c2"].as_str(), rows[0]["c5"].as_str(), rows[0]["c6"].as_str(), rows[0]["c7"].as_str()), (Some("A49"), Some("1"), Some("Fish"), Some("5")));
+        assert_eq!((rows[1]["c2"].as_str(), rows[1]["c6"].as_str(), rows[1].get("c7")), (Some("A50"), Some("Urea"), None));
+        assert!(["c11", "c12", "c13", "c16"].iter().all(|gone| !rows[0].contains_key(*gone)));
+        // The link fills them from the same headers, and the table is read again (so the amounts are written as numbers).
+        let map = header_map(&conn, 7);
+        let filled = |header: &str| map[header].as_str().unwrap().to_string();
+        assert_eq!((filled("block"), filled("application_no"), filled("component"), filled("applied_qty")), ("c2".into(), "c5".into(), "c6".into(), "c7".into()));
+        assert_eq!((filled("planned_qty_std"), filled("item_status"), filled("item_id")), ("c18".into(), "c21".into(), "c9".into()));
+        assert_eq!(setting(&conn, RESYNC_KEY).as_deref(), Some("[7]"));
+        assert_eq!(setting(&conn, STEP_KEY).as_deref(), Some(&*STEPS.len().to_string()));
+    }
+
+    /// A Pesticides table as 0.1.16 left it, read from the Fungicide tab: its seven columns, filled. Step 6 gives it the Pesticide
+    /// tab's columns after them (in the template's order), keeps its keys and cells and its link's matches, and has the tab's
+    /// headers (`block`, `round_no`, `applied_date`, `target`, `dosage_qty`…) answered by the columns it has.
+    #[test]
+    fn pesticides_take_the_pesticide_tab_s_columns_after_the_ones_they_had() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        db::migrate_for_tests(&mut conn);
+        conn.execute("INSERT INTO macs (mac_uuid, mac_name, mac_code) VALUES ('u', 'Pursat', 'MAC-001')", []).unwrap();
+        let mut columns = vec![
+            column("c4", "ID", "number"),
+            column("c2", "Zone", "link"),
+            column("c5", "Application", "text"),
+            column("c6", "Disease", "text"),
+            column("c1", "Date", "date"),
+            column("c7", "Chemical", "text"),
+            column("c8", "Dose", "text"),
+        ];
+        columns[0]["auto"] = Value::Bool(true);
+        columns[1]["source"] = Value::String("'Zones'[Plot]".into());
+        add_table(&conn, 9, "Pesticides", "pesticides", Value::Array(columns), 9);
+        add_rows(
+            &conn,
+            9,
+            &[serde_json::json!({ "c4": "1", "c2": "A1", "c5": "1", "c6": "Anthracnose", "c1": "2026-07-12", "c7": "Mancozeb", "c8": "2.5 g/L" })],
+        );
+        add_link(
+            &conn,
+            9,
+            "Fungicide",
+            serde_json::json!({ "zone_plot": "c2", "application_round": "c5", "target_fungi": "c6", "date_applied": "c1", "active_ingredients": "c7", "dosage": "c8" }),
+        );
+        conn.execute("INSERT INTO settings (key, value) VALUES (?1, '5')", [STEP_KEY]).unwrap();
+
+        run(&mut conn).unwrap();
+
+        let template = template::chili_template().into_iter().find(|sheet| sheet.key == "pesticides").unwrap().columns;
+        let after = columns_of(&conn, 9);
+        assert_eq!(after.len(), template.len(), "{:?}", names(&conn, 9));
+        // In the template's order, the ones it had where they were, the keys and the cells kept.
+        assert_eq!(
+            names(&conn, 9),
+            [
+                "ID", "Zone", "Application", "Disease", "Planned date", "Date", "Days late", "Chemical", "Dose", "Unit", "Ingredient type", "Dose std",
+                "Std unit", "Program", "Caretaker", "Situation", "Situation group", "Status", "Spray"
+            ]
+        );
+        let key = |name: &str| key_of(&conn, 9, name);
+        assert_eq!((key("Zone"), key("Application"), key("Disease"), key("Date"), key("Dose")), ("c2".into(), "c5".into(), "c6".into(), "c1".into(), "c8".into()));
+        let rows = cells(&conn, 9);
+        assert_eq!((rows[0]["c2"].as_str(), rows[0]["c6"].as_str(), rows[0]["c8"].as_str()), (Some("A1"), Some("Anthracnose"), Some("2.5 g/L")));
+        // Its link's matches stay, and the tab's own headers are answered by the columns now.
+        let map = header_map(&conn, 9);
+        assert_eq!((map["zone_plot"].as_str(), map["dosage"].as_str()), (Some("c2"), Some("c8")));
+        for aliased in [("block", "Zone"), ("round_no", "Application"), ("target", "Disease"), ("applied_date", "Date"), ("dosage_qty", "Dose")] {
+            let column = after.iter().find(|column| column.name == aliased.1).unwrap();
+            assert!(names_of(column).contains(aliased.0), "{} answers to {}", aliased.1, aliased.0);
+        }
+        assert_eq!(setting(&conn, STEP_KEY).as_deref(), Some(&*STEPS.len().to_string()));
+    }
+
+    /// The farm sheet of 2026-11-27 names a plot's zone (ZONE1) `zone` beside its `block` (the plot), and `zone` is the Zone column's
+    /// own name. Step 8 has both links leave it out: Fertigation's, which had never seen it; Pesticides', whose read had put it in
+    /// the plot column (so it is read again).
+    #[test]
+    fn the_tabs_zone_header_is_left_out_so_block_fills_the_plot() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        db::migrate_for_tests(&mut conn);
+        conn.execute("INSERT INTO macs (mac_uuid, mac_name, mac_code) VALUES ('u', 'Pursat', 'MAC-001')", []).unwrap();
+        let table = |id: i64, title: &str, key: &str| {
+            let mut columns = vec![column("c4", "ID", "number"), column("c2", "Zone", "link"), column("c5", "Application", "text")];
+            columns[0]["auto"] = Value::Bool(true);
+            columns[1]["source"] = Value::String("'Zones'[Plot]".into());
+            add_table(&conn, id, title, key, Value::Array(columns), 10);
+        };
+        table(7, "Fertigation", "fertigation");
+        table(9, "Pesticides", "pesticides");
+        add_link(&conn, 7, "Fertilizer", serde_json::json!({ "block": "c2", "application_no": "c5" }));
+        add_link(&conn, 9, "Pesticide", serde_json::json!({ "Zone": "c2", "round_no": "c5" }));
+        conn.execute("INSERT INTO settings (key, value) VALUES (?1, '7')", [STEP_KEY]).unwrap();
+
+        run(&mut conn).unwrap();
+
+        let map7 = header_map(&conn, 7);
+        assert_eq!((map7["zone"].as_str(), map7["block"].as_str()), (Some(""), Some("c2")));
+        // The header it had read into the plot is left out, under the name it was remembered by.
+        let map9 = header_map(&conn, 9);
+        assert_eq!(map9["Zone"].as_str(), Some(""));
+        assert!(!map9.contains_key("zone"));
+        // Both tables are read again (their columns changed; Pesticides' plot also held the zone's name).
+        let resync: Vec<i64> = serde_json::from_str(&setting(&conn, RESYNC_KEY).unwrap()).unwrap();
+        assert!(resync.contains(&7) && resync.contains(&9), "{resync:?}");
+        assert_eq!(setting(&conn, STEP_KEY).as_deref(), Some(&*STEPS.len().to_string()));
+    }
+
+    /// A step tried on a copy of a real database before it ships (never the one the app has open): what each table of the
+    /// templates named in `UKMAC_TABLES` has after it. `UKMAC_DB=copy.db UKMAC_TABLES=fertigation cargo test a_copy -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn a_copy_of_a_real_database_takes_the_steps() {
+        let path = std::env::var("UKMAC_DB").expect("UKMAC_DB");
+        let wanted = std::env::var("UKMAC_TABLES").unwrap_or_default();
+        let mut conn = Connection::open(path).unwrap();
+        println!("step before: {:?}", setting(&conn, STEP_KEY));
+        run(&mut conn).unwrap();
+        println!("step after: {:?}, read again: {:?}", setting(&conn, STEP_KEY), setting(&conn, RESYNC_KEY));
+        let sheets: Vec<(i64, String)> = conn
+            .prepare("SELECT sheet_id, template_key FROM sheets WHERE template_key IS NOT NULL ORDER BY sheet_id")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        for (sheet_id, key) in sheets.into_iter().filter(|(_, key)| wanted.split(',').any(|item| item.trim() == key)) {
+            println!("{key} ({sheet_id})");
+            for column in columns_of(&conn, sheet_id) {
+                println!("  {} | {} | {} | {:?}", column.key, column.name, column.col_type, column.aliases);
+            }
+            let linked: Option<String> = conn.query_row("SELECT header_map FROM google_links WHERE sheet_id = ?1", [sheet_id], |row| row.get(0)).optional().unwrap();
+            println!("  link: {linked:?}");
+            println!("  first row: {:?}", cells(&conn, sheet_id).first());
+        }
     }
 
     #[test]
@@ -880,4 +1250,42 @@ mod tests {
         assert_eq!(normalize("\u{feff}Variety name *"), "variety name");
         assert_eq!(normalize("Healthy›Total number  ›  %"), "healthy › total number › %");
     }
+    #[test]
+    fn plant_progress_replant_date_and_count_that_a_connect_crossed_are_put_the_right_way_round() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        db::migrate_for_tests(&mut conn);
+        conn.execute("INSERT INTO macs (mac_uuid, mac_name, mac_code) VALUES ('u', 'Pursat', 'MAC-001')", []).unwrap();
+        let mut list = vec![
+            column("c13", "ID", "number"),
+            column("c1", "Zone plot", "link"),
+            column("c2", "Record date", "date"),
+            column("c4", "Plant count", "number"),
+            column("c8", "Replant date", "date"),
+            column("c9", "Replant count", "number"),
+            column("c10", "Dead plant", "number"),
+            column("c7", "Status", "text"),
+        ];
+        list[0]["auto"] = Value::Bool(true);
+        list[1]["source"] = Value::String("'Zones'[Plot]".into());
+        add_table(&conn, 4, "Plant Progress", "zone-records", Value::Array(list), 14);
+        // As the farm sheet's tab was paired: the date to the count's column, the plant number to the date's.
+        add_link(
+            &conn,
+            4,
+            "Plant Progress",
+            serde_json::json!({ "planting date": "c2", "total chili plants planted › number": "c4", "replanting plants › date": "c9", "replanting plants › plant no": "c8", "plant dead after palnting › #": "c10" }),
+        );
+        conn.execute("UPDATE google_links SET last_synced_at = '2026-11-19 03:00:00' WHERE sheet_id = 4", []).unwrap();
+
+        run(&mut conn).unwrap();
+
+        let map = header_map(&conn, 4);
+        assert_eq!(map["replanting plants › date"], "c8");
+        assert_eq!(map["replanting plants › plant no"], "c9");
+        // The rest stays, and the table is read again to fill the columns the right way round.
+        assert_eq!(map["planting date"], "c2");
+        assert_eq!(map["plant dead after palnting › #"], "c10");
+        assert!(setting(&conn, RESYNC_KEY).unwrap().contains('4'));
+    }
+
 }

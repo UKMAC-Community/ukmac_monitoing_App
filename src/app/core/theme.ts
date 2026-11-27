@@ -1,6 +1,6 @@
 import { effect, Injectable, signal } from '@angular/core';
 
-/** The two looks: 'classic' is the system's frosted glass (what everyone has had); 'soft' is the raised grey panels (styles/soft.css, by `data-style`). */
+/** The two looks: 'classic' is the system's frosted glass (what everyone had before); 'soft' (the default now) is the raised grey panels (styles/soft.css, by `data-style`). */
 export type ThemeStyle = 'classic' | 'soft';
 export type ThemeAccent = 'blue' | 'teal' | 'peach' | 'sage' | 'lavender';
 export type RowHeight = 'compact' | 'default' | 'comfortable';
@@ -14,7 +14,7 @@ export interface ThemePreferences {
 }
 
 export const STYLES: { value: ThemeStyle; label: string; about: string }[] = [
-  { value: 'classic', label: 'Classic', about: 'Frosted glass over a soft glow: the look the app has always had.' },
+  { value: 'classic', label: 'Classic', about: 'Frosted glass over a soft glow: the look the app had before Soft.' },
   { value: 'soft', label: 'Soft', about: 'Raised grey panels, a dark icon rail, black buttons.' },
 ];
 
@@ -43,14 +43,18 @@ export const COLUMN_SPACINGS: { value: ColumnSpacing; label: string }[] = [
 export const CELL_PADDING: Record<ColumnSpacing, string> = { narrow: '10px', normal: '16px', wide: '24px' };
 
 export const THEME_KEY = 'ukmac.theme.v2';
-export const THEME_DEFAULTS: ThemePreferences = { style: 'classic', accent: 'blue', rowHeight: 'default', columnSpacing: 'normal' };
+/** Soft became everyone's look: what was kept before this number (written with every choice since) had Classic only because it was the default. */
+export const LOOK_VERSION = 2;
+export const THEME_DEFAULTS: ThemePreferences = { style: 'soft', accent: 'blue', rowHeight: 'default', columnSpacing: 'normal' };
 
 /** Anything not one of the known choices (a damaged or older value) reads as the default. */
 export function readTheme(raw: string | null): ThemePreferences {
   try {
-    const saved = JSON.parse(raw ?? '') as Partial<ThemePreferences>;
+    const saved = JSON.parse(raw ?? '') as Partial<ThemePreferences> & { look?: number };
+    // A choice kept before Soft was the look is moved to it once (the accent and table sizing stay); a look picked since is kept.
+    const chosen = (saved?.look ?? 0) >= LOOK_VERSION;
     return {
-      style: STYLES.some((item) => item.value === saved?.style) ? saved.style! : THEME_DEFAULTS.style,
+      style: chosen && STYLES.some((item) => item.value === saved?.style) ? saved.style! : THEME_DEFAULTS.style,
       accent: ACCENTS.some((item) => item.value === saved?.accent) ? saved.accent! : THEME_DEFAULTS.accent,
       rowHeight: ROW_HEIGHTS.some((item) => item.value === saved?.rowHeight) ? saved.rowHeight! : THEME_DEFAULTS.rowHeight,
       columnSpacing: COLUMN_SPACINGS.some((item) => item.value === saved?.columnSpacing) ? saved.columnSpacing! : THEME_DEFAULTS.columnSpacing,
@@ -102,7 +106,7 @@ export class Theme {
     try {
       localStorage.setItem(
         THEME_KEY,
-        JSON.stringify({ style: this.style(), accent: this.accent(), rowHeight: this.rowHeight(), columnSpacing: this.columnSpacing() }),
+        JSON.stringify({ look: LOOK_VERSION, style: this.style(), accent: this.accent(), rowHeight: this.rowHeight(), columnSpacing: this.columnSpacing() }),
       );
     } catch {
       /* kept for this run only */

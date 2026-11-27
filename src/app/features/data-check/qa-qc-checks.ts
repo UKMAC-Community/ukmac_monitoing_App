@@ -1,5 +1,6 @@
 import type { Column, Row, SheetWithRows } from '@core/models';
 import { formatDate, isIsoDate, parseDateText } from '@shared/sheet/columns';
+import { rowStatus, statusColumn } from '@shared/sheet/stage-status';
 
 /**
  * QA/QC Check: each of the farm's tables (Plant Progress, Fertigation, Pruning, Pesticides, Harvest) checked with another
@@ -110,8 +111,10 @@ interface Done {
   row: Row;
   plot: string;
   day: string | null;
-  /** Done: a day entered, or (a tab that gives none, as Fertilizer's TRUE / FALSE) its Applied ticked. */
+  /** Done: a day entered, or (a tab that gives none, as Fertilizer's) its Applied ticked or its Status saying Applied. */
   done: boolean;
+  /** Its Status says it was left out on purpose (Fertilizer's Skipped). */
+  skipped: boolean;
   what: string;
   round: number | null;
   applicable: boolean;
@@ -123,7 +126,8 @@ function workDone(sheet: SheetWithRows): Done[] {
   const day =
     sheet.templateKey === 'harvest' ? find(sheet, 'Date harvest', 'Date') : sheet.templateKey === 'zone-records' ? find(sheet, 'Record date') : find(sheet, 'Date', 'Date applied', 'Actual date');
   const applied = sheet.columns.find((column) => column.type === 'yesno' && column.name.trim().toLowerCase() === 'applied');
-  if (!plot || (!day && !applied)) return [];
+  const status = statusColumn(sheet);
+  if (!plot || (!day && !applied && !status)) return [];
   const round = find(sheet, 'Application', 'Application round', 'Round name');
   const applicable = find(sheet, 'Applicable');
   const planned = find(sheet, 'Planned date');
@@ -135,7 +139,8 @@ function workDone(sheet: SheetWithRows): Done[] {
         row,
         plot: text(row, plot),
         day: dateOf(row, day),
-        done: !!dateOf(row, day) || (!!applied && text(row, applied) === 'true'),
+        done: !!dateOf(row, day) || (!!applied && text(row, applied) === 'true') || (!!status && rowStatus(text(row, status)) === 'done'),
+        skipped: !!status && rowStatus(text(row, status)) === 'skipped',
         what: name || sheet.title,
         round: name ? ordinalNumber(name) : null,
         applicable: !applicable || text(row, applicable) !== 'false',
@@ -184,7 +189,16 @@ function skippedRounds(rounds: Done[]): CheckLine {
   }
   const findings: Finding[] = [];
   let checked = 0;
-  for (const list of by.values()) {
+  for (const rows of by.values()) {
+    // A round written as several rows (the Fertilizer tab's row for each fertilizer of it) is one round: done once none of
+    // its rows is left to do.
+    const byRound = new Map<number, Done[]>();
+    for (const done of rows) byRound.set(done.round!, [...(byRound.get(done.round!) ?? []), done]);
+    const list = [...byRound.values()].map((parts) => ({
+      ...parts[0],
+      day: parts.find((part) => part.day)?.day ?? null,
+      done: parts.some((part) => part.done) && parts.every((part) => part.done || part.skipped),
+    }));
     checked += list.length;
     const last = Math.max(...list.filter((done) => done.done).map((done) => done.round!), -1);
     const skipped = list.filter((done) => !done.done && done.round! < last).sort((a, b) => a.round! - b.round!);

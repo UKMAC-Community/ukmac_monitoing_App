@@ -24,6 +24,12 @@ export interface Lookup {
   notes: string[];
   /** The tables the records came from, and how many from each. */
   tables: { name: string; count: number }[];
+  /**
+   * The records told by the app itself, laid out to read (none: nothing to tell): what was looked for and how many were found, then a
+   * heading for each table with a line for each record, the plot first ("A53: Chili type Ripe · Harvest yield 95.9"), and last what
+   * does not fit. A small model retold these as one long paragraph, so they are said as they are.
+   */
+  say: string;
 }
 
 /** The most record lines handed over; the rest are counted, not shown. */
@@ -233,7 +239,31 @@ export function buildRecords(question: string, sheets: readonly SheetWithRows[],
   const counts = new Map<string, number>();
   for (const line of shown) counts.set(line.title, (counts.get(line.title) ?? 0) + 1);
   const tables = [...counts].map(([name, count]) => ({ name, count }));
-  return { text: parts.join('\n'), looked, records: shown.length, left: lines.length - shown.length, found: true, notes: noticed, tables };
+  return { text: parts.join('\n'), looked, records: shown.length, left: lines.length - shown.length, found: true, notes: noticed, tables, say: lines.length ? sayRecords(shown, lines.length, looked, tables, noticed) : '' };
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en')} ${n === 1 ? one : many}`;
+
+/** The found records as the answer: a heading for each table (in the MAC's order), a line for each record, then what does not fit. */
+function sayRecords(shown: readonly Line[], total: number, looked: readonly string[], tables: readonly { name: string; count: number }[], noticed: readonly string[]): string {
+  const out: string[] = [];
+  out.push(`I found **${plural(total, 'record')}** for ${looked.join(' and ')}, in ${plural(tables.length, 'table')}${total > shown.length ? ` (the first ${shown.length} are listed)` : ''}.`);
+  const byTable = new Map<string, Line[]>();
+  for (const line of [...shown].sort((a, b) => a.table - b.table || a.plot.localeCompare(b.plot, 'en', { numeric: true }) || a.day.localeCompare(b.day))) {
+    byTable.set(line.title, [...(byTable.get(line.title) ?? []), line]);
+  }
+  for (const [title, lines] of byTable) {
+    out.push('', `### ${title} · ${plural(lines.length, 'record')}`);
+    for (const line of lines) {
+      const facts = line.facts.replace(/: /g, ' ').replace(/; /g, ' · ');
+      out.push(`- ${line.plot || 'No plot'}: ${facts || 'a record'}`);
+    }
+  }
+  if (noticed.length) {
+    out.push('', '### Worth checking');
+    for (const note of noticed) out.push(`- ${note[0].toUpperCase()}${note.slice(1)}`);
+  }
+  return out.join('\n');
 }
 
 /** For a question that names no day and no plot: which tables there are, how full, and the latest day each has. */
@@ -252,5 +282,6 @@ function overview(sheets: readonly SheetWithRows[], today: string): Lookup {
     found: false,
     notes: [],
     tables: [],
+    say: '',
   };
 }

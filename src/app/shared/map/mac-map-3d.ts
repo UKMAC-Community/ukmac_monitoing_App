@@ -1,4 +1,4 @@
-import { afterRenderEffect, ChangeDetectionStrategy, Component, computed, effect, ElementRef, input, OnDestroy, OnInit, output, signal, untracked, viewChild, ViewEncapsulation } from '@angular/core';
+import { afterRenderEffect, ChangeDetectionStrategy, Component, computed, effect, ElementRef, inject, input, OnDestroy, OnInit, output, signal, untracked, viewChild, ViewEncapsulation } from '@angular/core';
 import * as maplibregl from 'maplibre-gl';
 import { getVersion, setWorkerUrl, type GeoJSONSource } from 'maplibre-gl';
 
@@ -38,10 +38,21 @@ const SLAB = 5;
 const RIM = 1.6;
 const FADED_PLOTS = 0.28;
 const FADED_FARM = 0.35;
+/**
+ * Some plots picked out (a line of the Show list's key, or a zone): they rise to PICKED_HEIGHT and the rest sink nearly flat and fade, so
+ * the picked ones are what the map is about (the user, 2026-11-20: "the zone i select is more main character"). The heights move over
+ * RISE_MS, the rising ones going a little past and settling; a plot then picked among them floats over them, not inside them.
+ */
+const SUNK_HEIGHT = 0.5;
+const SUNK_PLOTS = 0.4;
+const RISE_MS = 750;
+const FOCUS_FLOAT = PICKED_HEIGHT + 4;
+/** A plot's height on the map as it moves: from where it was to where it goes, by how far the rise has got (`up` for those going up, `down` for the rest). */
+const MOVING_TOP = ['+', ['get', 'top0'], ['*', ['-', ['get', 'top'], ['get', 'top0']], ['case', ['>', ['get', 'top'], ['get', 'top0']], ['global-state', 'up'], ['global-state', 'down']]]];
 /** Edited from above, the plots lie flat (as the web turns its 3D off while editing). */
 const FLAT_HEIGHT = 0.3;
 /** What a click or a hover lands on, the top of a plot's stack first: its flat bands (from above), its panes (tipped back), the plot's own bed. */
-const PICKABLE = ['glass-flat', 'glass', 'plots', 'plots-picked'];
+const PICKABLE = ['glass-flat', 'glass', 'plots', 'plots-lifted', 'plots-picked'];
 /** Seen from less than this far over straight down (degrees) a plot's stack is drawn flat, as bands: the panes, a few metres apart, cannot be told apart from straight over them. */
 const FLAT_BELOW = 18;
 const NOTHING = { type: 'FeatureCollection' as const, features: [] };
@@ -136,6 +147,16 @@ export function rimAround(points: [number, number][], width: number): number[][]
     [...outer, outer[0]],
     [...hole, hole[0]],
   ];
+}
+
+/** Whether something `el` sits in can be scrolled up or down (the page a map is in). */
+function scrollsUnder(el: HTMLElement): boolean {
+  for (let at = el.parentElement; at; at = at.parentElement) {
+    if (at.scrollHeight - at.clientHeight <= 1) continue;
+    const flow = getComputedStyle(at).overflowY;
+    if (flow === 'auto' || flow === 'scroll' || (at === document.scrollingElement && flow === 'visible')) return true;
+  }
+  return false;
 }
 
 /** The plots on satellite imagery that can be seen from above or tipped back in 3D (MapLibre, as the system's web map). */
@@ -300,6 +321,8 @@ export function rimAround(points: [number, number][], width: number): number[][]
     .m3-rung { pointer-events: none; display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 3px; box-sizing: border-box; border: 2px solid #fff; border-radius: 6px; font-size: 10px; font-weight: 700; line-height: 1; color: rgba(0, 0, 0, 0.78); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5); transition: transform 0.12s; }
     .m3-rung.empty { background: #fff; border-color: #94a3b8; color: #64748b; }
     .m3-rung.on { transform: scale(1.3); box-shadow: 0 0 0 2px var(--accent-solid, #0066d9), 0 2px 6px rgba(0, 0, 0, 0.5); }
+    /* Some plots picked out: the names of the rest are quieter, under theirs. */
+    .plot-tag.is-sunk { opacity: 0.55; font-size: 11px; box-shadow: none; }
     /* The picked plot's name, lit, shown whatever the zoom. */
     .plot-tag.is-picked { background: var(--accent-solid, #0066d9); font-size: 13px; padding: 3px 8px; box-shadow: 0 0 0 2px #fff, 0 3px 10px rgba(0, 0, 0, 0.4); }
     /* The picked plot's card, as the web map's: a pill over the plot, its dot, its name, its latest. */
@@ -396,15 +419,27 @@ export class MacMap3d implements OnInit, OnDestroy {
     return [...seen].map(([name, color]) => ({ name, color })).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   });
   private readonly box = viewChild.required<ElementRef<HTMLElement>>('box');
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private map: maplibregl.Map | null = null;
+  /** The map itself was the last thing clicked and the pointer has not left it since: the wheel zooms it (see wheelZooms). */
+  private engaged = false;
+  /** Whether the page under the map scrolls, and when that was last looked up. */
+  private pageScrolls = false;
+  private pageScrollsAt = 0;
   private tags: maplibregl.Marker[] = [];
   private handles: maplibregl.Marker[] = [];
   /** What the plots source holds now, so a drag can redraw just the plot being edited. */
   private features: PlotFeature[] = [];
   /** How high the top of the picked plot is where it floats (m; 0: it doesn't), for its name and its card. */
   private floatTop = 0;
-  /** The other plots are faded now (a plot is picked). */
-  private faded = false;
+  /** How the plot layers are faded now: a plot picked (the others see-through), some picked out (the rest faded), or none. */
+  private faded = '';
+  /** Each plot's height as drawn: from where it was to where it goes (the same once still), for the rise to move between. */
+  private heights = new Map<string, { from: number; to: number }>();
+  /** The plots picked out last drawn (their ids), to rise only when they change; how far the rise has got; its frame. */
+  private liftedIds = '';
+  private riseAt = { up: 1, down: 1 };
+  private riseFrame = 0;
   /** What the pointer is over, if it is a layer of a stack: shown beside it, and its plot's layers are numbered. */
   readonly tip = signal<Tip | null>(null);
   private readonly pointedPlot = signal<string | null>(null);
@@ -416,8 +451,9 @@ export class MacMap3d implements OnInit, OnDestroy {
   private rungs: Rung[] = [];
   /** The plots' names (not the section names), and whether the plot has a stack. */
   private plotTags: { marker: maplibregl.Marker; stacked: boolean }[] = [];
-  /** The names of the plots with a stack: each hangs over the top of its stack, so it follows the camera (see liftTags). */
-  private lifted: { marker: maplibregl.Marker; lng: number; lat: number; height: number }[] = [];
+  /** The names of the plots with a stack: each hangs over the top of its stack, so it follows the camera (see liftTags). A picked-out
+   *  plot's name lies on its top as it rises (`id`: its height is read as it moves). */
+  private lifted: { marker: maplibregl.Marker; lng: number; lat: number; height: number; id?: string }[] = [];
   /** The camera the map had before editing (3D or from above), to go back to. */
   private tiltBeforeEdit: boolean | null = null;
   private pin: maplibregl.Marker | null = null;
@@ -456,7 +492,8 @@ export class MacMap3d implements OnInit, OnDestroy {
         style: {
           version: 8,
           // How far the plants have grown up (0 to 1): the farm's plants rise to their height when the map opens (see growPlants).
-          state: { grow: { default: 1 } },
+          // How far the picked-out plots have risen and the rest sunk (0 to 1; see rise).
+          state: { grow: { default: 1 }, up: { default: 1 }, down: { default: 1 } },
           sources: {
             sat: { type: 'raster', tiles: [ESRI_TILES], tileSize: 256, maxzoom: 18, attribution: 'Tiles © Esri' },
             places: { type: 'raster', tiles: [ESRI_LABELS], tileSize: 256, maxzoom: 18 },
@@ -477,19 +514,27 @@ export class MacMap3d implements OnInit, OnDestroy {
             // The picked plot's shadow on the ground, under it where it floats.
             { id: 'picked-shadow', type: 'fill', source: 'plots', filter: ['all', ['==', ['get', 'sel'], true], ['>', ['get', 'base'], 0]], paint: { 'fill-color': '#000000', 'fill-opacity': 0.42 } },
             // The plots, and the picked one apart (a layer's see-through is the same for all it draws: the rest fade while one is picked).
+            // The plots picked out (risen) apart from the rest, so the rest can fade under them.
             {
               id: 'plots',
               type: 'fill-extrusion',
               source: 'plots',
-              filter: ['!=', ['get', 'sel'], true],
-              paint: { 'fill-extrusion-color': ['to-color', ['get', 'fill']], 'fill-extrusion-base': ['get', 'base'], 'fill-extrusion-height': ['get', 'top'], 'fill-extrusion-opacity': 0.82 },
+              filter: ['all', ['!=', ['get', 'sel'], true], ['!=', ['get', 'lift'], true]],
+              paint: { 'fill-extrusion-color': ['to-color', ['get', 'fill']], 'fill-extrusion-base': ['get', 'base'], 'fill-extrusion-height': MOVING_TOP as never, 'fill-extrusion-opacity': 0.82, 'fill-extrusion-opacity-transition': { duration: 600, delay: 0 } },
+            },
+            {
+              id: 'plots-lifted',
+              type: 'fill-extrusion',
+              source: 'plots',
+              filter: ['all', ['!=', ['get', 'sel'], true], ['==', ['get', 'lift'], true]],
+              paint: { 'fill-extrusion-color': ['to-color', ['get', 'fill']], 'fill-extrusion-base': ['get', 'base'], 'fill-extrusion-height': MOVING_TOP as never, 'fill-extrusion-opacity': 0.95, 'fill-extrusion-opacity-transition': { duration: 600, delay: 0 } },
             },
             {
               id: 'plots-picked',
               type: 'fill-extrusion',
               source: 'plots',
               filter: ['==', ['get', 'sel'], true],
-              paint: { 'fill-extrusion-color': ['to-color', ['get', 'fill']], 'fill-extrusion-base': ['get', 'base'], 'fill-extrusion-height': ['get', 'top'], 'fill-extrusion-opacity': 0.95 },
+              paint: { 'fill-extrusion-color': ['to-color', ['get', 'fill']], 'fill-extrusion-base': ['get', 'base'], 'fill-extrusion-height': MOVING_TOP as never, 'fill-extrusion-opacity': 0.95 },
             },
             // Raised beds, water and the sandy field under them, then the plants on the beds (only once close enough to see them); the picked plot's apart.
             ...(['farm', 'farm-picked'] as const).flatMap((name) => {
@@ -599,7 +644,14 @@ export class MacMap3d implements OnInit, OnDestroy {
       });
       map.on('resize', () => this.placeCard());
       // The camera is the user's again the moment they touch the map.
-      for (const gesture of ['mousedown', 'touchstart', 'wheel'] as const) map.on(gesture, () => this.stopTour());
+      for (const gesture of ['mousedown', 'touchstart'] as const) map.on(gesture, () => this.stopTour());
+      // The wheel too, when it zooms the map (not while it scrolls the page past it).
+      map.on('wheel', () => map.scrollZoom.isEnabled() && this.stopTour());
+      // The wheel is the page's until the map is clicked: set before each turn of the wheel gets to the map. Only a click on the map
+      // itself counts; one on what lies over it (its buttons, a list or a panel the page puts there) gives the wheel back to the page.
+      this.host.addEventListener('pointerdown', (event) => (this.engaged = el.contains(event.target as Node)), { capture: true });
+      this.host.addEventListener('mouseleave', () => (this.engaged = false));
+      this.host.addEventListener('wheel', (event) => (this.wheelZooms(event) ? map.scrollZoom.enable() : map.scrollZoom.disable()), { capture: true, passive: true });
       // The pointer shows a hand over a plot (its bed or its stack), and names a layer of a stack it is over (once a frame at most).
       map.on('mousemove', (event) => {
         this.pendingMove = event;
@@ -844,32 +896,49 @@ export class MacMap3d implements OnInit, OnDestroy {
     // bed under its layers, and is outlined alone: raised, it would swallow them.
     const farm = this.farm() && !editing;
     const stacked = shapes.some((shape) => shape.stack?.length);
+    // Some plots picked out: they stand up and the rest sink under them (not on the farm, while editing, nor on a map of stacks).
+    const focusing = !editing && !farm && !stacked && shapes.some((shape) => shape.lift);
     const heightOf = (shape: MapShape) =>
-      editing ? FLAT_HEIGHT : farm && !shape.stack?.length ? PLOT_HEIGHT : shape.stack?.length && shape.points.length >= 3 ? stackSizes(shape.points, shape.stack.length).bed : shape.id === selected || shape.lift ? PICKED_HEIGHT : PLOT_HEIGHT;
+      editing ? FLAT_HEIGHT : farm && !shape.stack?.length ? PLOT_HEIGHT : shape.stack?.length && shape.points.length >= 3 ? stackSizes(shape.points, shape.stack.length).bed : shape.id === selected || shape.lift ? PICKED_HEIGHT : focusing ? SUNK_HEIGHT : PLOT_HEIGHT;
     // The picked plot floats over its spot in a white rim, the rest fade (not while editing, nor on a map of stacks: there its layers say it).
+    // Among plots picked out it floats over them.
     const picked = shapes.find((shape) => shape.id === selected && shape.points.length >= 3);
     const floating = !!picked && !editing && !stacked;
     const slab = farm ? PLOT_HEIGHT : SLAB;
-    this.floatTop = floating ? FLOAT + slab : 0;
+    const floatAt = focusing ? FOCUS_FLOAT : FLOAT;
+    this.floatTop = floating ? floatAt + slab : 0;
+    // The plots picked out changed: each moves from the height it has on the map now to its new one (see rise).
+    const liftedIds = shapes.filter((shape) => shape.lift).map((shape) => shape.id).join(' ');
+    const moving = liftedIds !== this.liftedIds && this.revealed && !this.still && !editing;
+    this.liftedIds = liftedIds;
+    const heights = new Map<string, { from: number; to: number }>();
     const features = shapes.map((shape) => {
       const float = floating && shape.id === selected;
+      const top = float ? floatAt + slab : heightOf(shape);
+      const was = this.heights.get(shape.id);
+      // Where it is on the map now (part way, if it was moving); a plot floating, or one whose height changed for another reason, goes at once.
+      const now = was ? was.from + (was.to - was.from) * (was.to > was.from ? this.riseAt.up : this.riseAt.down) : top;
+      const from = float ? top : moving ? now : was && was.to === top ? was.from : top;
+      heights.set(shape.id, { from, to: top });
       return {
         type: 'Feature' as const,
-        properties: { id: shape.id, fill: shape.fill, stroke: shape.id === selected ? '#ffffff' : shape.stroke, sel: shape.id === selected, base: float ? FLOAT : 0, top: float ? FLOAT + slab : heightOf(shape) },
+        properties: { id: shape.id, fill: shape.fill, stroke: shape.id === selected ? '#ffffff' : shape.stroke, sel: shape.id === selected, lift: !!shape.lift && focusing, base: float ? floatAt : 0, top, top0: from },
         geometry: { type: 'Polygon' as const, coordinates: [[...shape.points.map(([lat, lng]) => [lng, lat]), [shape.points[0][1], shape.points[0][0]]]] },
       };
     });
+    this.heights = heights;
     this.features = features;
     (map.getSource('plots') as GeoJSONSource).setData({ type: 'FeatureCollection', features });
     untracked(() => this.drawGlass());
-    const up = floating ? FLOAT : 0;
+    const up = floating ? floatAt : 0;
     const beds = (farm && !stacked ? plotBeds(shapes, PLOT_HEIGHT) : []).map((bed) =>
       bed.properties.id === selected ? { ...bed, properties: { ...bed.properties, sel: true, base: bed.properties.base + up, top: bed.properties.top + up } } : { ...bed, properties: { ...bed.properties, sel: false } },
     );
     (map.getSource('beds') as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: beds } as never);
-    const rim = floating && picked ? [{ type: 'Feature' as const, properties: { base: FLOAT, top: FLOAT + slab + 0.6 }, geometry: { type: 'Polygon' as const, coordinates: rimAround(picked.points, RIM) } }] : [];
+    const rim = floating && picked ? [{ type: 'Feature' as const, properties: { base: floatAt, top: floatAt + slab + 0.6 }, geometry: { type: 'Polygon' as const, coordinates: rimAround(picked.points, RIM) } }] : [];
     (map.getSource('rim') as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: rim } as never);
-    this.paintFade(floating);
+    this.paintFade(floating ? 'picked' : focusing ? 'focus' : '');
+    if (moving) this.rise();
     if (beds.length && !this.grown) {
       this.grown = true;
       this.growPlants(map);
@@ -914,7 +983,9 @@ export class MacMap3d implements OnInit, OnDestroy {
       const lat = shape.points.reduce((sum, p) => sum + p[0], 0) / shape.points.length;
       const lng = shape.points.reduce((sum, p) => sum + p[1], 0) / shape.points.length;
       const el = document.createElement('div');
-      el.className = shape.id === selected ? 'plot-tag is-picked' : 'plot-tag';
+      // Some plots picked out: their names lie on them as they rise, the sunk ones' are quieter.
+      const raised = focusing && !!shape.lift && shape.id !== selected;
+      el.className = shape.id === selected ? 'plot-tag is-picked' : raised ? 'plot-tag is-raised' : focusing ? 'plot-tag is-sunk' : 'plot-tag';
       if (shape.badge) {
         const dot = document.createElement('i');
         dot.className = 'plot-dot';
@@ -929,6 +1000,7 @@ export class MacMap3d implements OnInit, OnDestroy {
       const height = flag || (shape.id === selected ? this.floatTop : 0);
       const marker = new maplibregl.Marker({ element: el, pitchAlignment: 'viewport', ...(flag ? { anchor: 'bottom' as const, offset: [0, -4] as [number, number] } : {}) }).setLngLat([lng, lat]).addTo(map);
       if (height) this.lifted.push({ marker, lng, lat, height });
+      else if (raised) this.lifted.push({ marker, lng, lat, height: this.heightNow(shape.id), id: shape.id });
       this.plotTags.push({ marker, stacked: !!shape.stack?.length });
       return marker;
     });
@@ -992,16 +1064,63 @@ export class MacMap3d implements OnInit, OnDestroy {
     this.liftTags();
   }
 
-  /** While a plot is picked the others fade (see-through), their lines too; let go, all as they were. */
-  private paintFade(on: boolean) {
+  /** While a plot is picked the others fade (see-through), their lines too; while some are picked out the rest fade under them; let go, all as they were. */
+  private paintFade(how: '' | 'picked' | 'focus') {
     const map = this.map;
-    if (!map || on === this.faded || !map.getLayer('plots')) return;
-    this.faded = on;
-    map.setPaintProperty('plots', 'fill-extrusion-opacity', on ? FADED_PLOTS : 0.82);
+    if (!map || how === this.faded || !map.getLayer('plots')) return;
+    this.faded = how;
+    const on = how === 'picked';
+    map.setPaintProperty('plots', 'fill-extrusion-opacity', on ? FADED_PLOTS : how === 'focus' ? SUNK_PLOTS : 0.82);
+    map.setPaintProperty('plots-lifted', 'fill-extrusion-opacity', on ? FADED_PLOTS : 0.95);
     map.setPaintProperty('farm-ground', 'fill-extrusion-opacity', on ? FADED_FARM : 1);
     map.setPaintProperty('farm-plants', 'fill-extrusion-opacity', on ? FADED_FARM : 1);
-    map.setPaintProperty('plot-lines', 'line-opacity', (on ? ['case', ['==', ['get', 'sel'], true], 1, FADED_PLOTS] : 1) as never);
+    map.setPaintProperty(
+      'plot-lines',
+      'line-opacity',
+      (on ? ['case', ['==', ['get', 'sel'], true], 1, FADED_PLOTS] : how === 'focus' ? ['case', ['any', ['==', ['get', 'sel'], true], ['==', ['get', 'lift'], true]], 1, SUNK_PLOTS] : 1) as never,
+    );
   }
+
+  /** A plot's height on the map now (m), part way while it moves. */
+  private heightNow(id: string) {
+    const was = this.heights.get(id);
+    return was ? was.from + (was.to - was.from) * (was.to > was.from ? this.riseAt.up : this.riseAt.down) : 0;
+  }
+
+  /**
+   * The plots picked out rise and the rest sink, from where each is to where it goes: up with a little overshoot that settles, down
+   * smoothly (never under the ground). Their names ride on them. A window kept out of sight pauses frames: they are there a moment on.
+   */
+  private rise() {
+    const map = this.map;
+    if (!map) return;
+    cancelAnimationFrame(this.riseFrame);
+    window.clearTimeout(this.riseSettle);
+    const set = (up: number, down: number) => {
+      this.riseAt = { up, down };
+      map.setGlobalStateProperty('up', up);
+      map.setGlobalStateProperty('down', down);
+      for (const item of this.lifted) if (item.id) item.height = this.heightNow(item.id);
+      this.liftTags();
+    };
+    set(0, 0);
+    const start = performance.now();
+    this.riseSettle = window.setTimeout(() => {
+      cancelAnimationFrame(this.riseFrame);
+      set(1, 1);
+    }, RISE_MS + 1500);
+    const frame = () => {
+      const t = Math.min(1, (performance.now() - start) / RISE_MS);
+      // Up: ease out past the top a little and back (an ease-out-back); down: ease out.
+      const back = 1.4;
+      const up = 1 + (back + 1) * Math.pow(t - 1, 3) + back * Math.pow(t - 1, 2);
+      set(t >= 1 ? 1 : up, 1 - Math.pow(1 - t, 3));
+      if (t < 1) this.riseFrame = requestAnimationFrame(frame);
+      else window.clearTimeout(this.riseSettle);
+    };
+    this.riseFrame = requestAnimationFrame(frame);
+  }
+  private riseSettle = 0;
 
   /** One layer shown as it is and the rest faded paler (none: all as they are), so a layer named on the key can be found on every plot. */
   private paintHighlight(level: number | null) {
@@ -1056,7 +1175,7 @@ export class MacMap3d implements OnInit, OnDestroy {
     if (!first || !id) return null;
     // Tipped back, what is nearest the pointer comes first (MapLibre sorts what stands up by its distance).
     if (first.layer.id === 'glass') return { id: String(id), level: Number(first.properties['level']) };
-    if (first.layer.id === 'plots' || first.layer.id === 'plots-picked') return { id: String(id), level: null };
+    if (first.layer.id === 'plots' || first.layer.id === 'plots-lifted' || first.layer.id === 'plots-picked') return { id: String(id), level: null };
     if (first.layer.id !== 'glass-flat') return null;
     // From above the bands lie one inside another: the layer seen is the last one drawn there that has a colour.
     const here = hits.filter((hit) => hit.layer.id === 'glass-flat');
@@ -1308,7 +1427,7 @@ export class MacMap3d implements OnInit, OnDestroy {
     const tags = this.plotTags
       .map((tag) => ({ tag, el: tag.marker.getElement() }))
       .filter(({ el }) => !el.classList.contains('hide'))
-      .map((item) => ({ ...item, box: item.el.getBoundingClientRect(), rank: item.el.classList.contains('is-picked') ? 0 : item.tag.stacked ? 1 : 2 }));
+      .map((item) => ({ ...item, box: item.el.getBoundingClientRect(), rank: item.el.classList.contains('is-picked') ? 0 : item.tag.stacked || item.el.classList.contains('is-raised') ? 1 : item.el.classList.contains('is-sunk') ? 3 : 2 }));
     tags.sort((a, b) => a.rank - b.rank || b.box.bottom - a.box.bottom);
     const keep: Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>[] = [];
     // A panel the page lays over the map's left side (cover): nothing is named under it. The sections' names are placed first (they
@@ -1551,8 +1670,23 @@ export class MacMap3d implements OnInit, OnDestroy {
     this.growFrame = requestAnimationFrame(frame);
   }
 
+  /**
+   * Whether this turn of the wheel zooms the map. In a page that scrolls, the wheel scrolls the page, over the map too, until the map
+   * is clicked, and again once the pointer has left it or something over the map (a button, the page's list) is clicked. A pinch (the
+   * wheel with Ctrl or ⌘), the map opened big, and a page with nothing to scroll zoom at once.
+   */
+  private wheelZooms(event: WheelEvent): boolean {
+    if (this.engaged || event.ctrlKey || event.metaKey || this.expanded()) return true;
+    // Looked up once for a turn of the wheel, not for each of its events.
+    if (event.timeStamp - this.pageScrollsAt > 250) this.pageScrolls = scrollsUnder(this.host);
+    this.pageScrollsAt = event.timeStamp;
+    return !this.pageScrolls;
+  }
+
   ngOnDestroy() {
     cancelAnimationFrame(this.growFrame);
+    cancelAnimationFrame(this.riseFrame);
+    window.clearTimeout(this.riseSettle);
     cancelAnimationFrame(this.tourFrame);
     cancelAnimationFrame(this.moveFrame);
     this.rungs.forEach((rung) => rung.marker.remove());

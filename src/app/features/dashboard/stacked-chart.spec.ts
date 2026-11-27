@@ -114,7 +114,7 @@ describe('KpiChart: stacked columns', () => {
     ]);
     fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
-    expect(el.querySelectorAll('svg rect').length).toBe(4);
+    expect(el.querySelectorAll('svg rect:not(.gloss)').length).toBe(4);
     expect(el.querySelector('.series-legend')?.textContent).toContain('Unhealthy');
   });
 });

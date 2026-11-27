@@ -69,12 +69,14 @@ describe('Plant Progress: the Plants chart', () => {
   });
 });
 
-describe('Plant Progress: the Plants chart as a pie with a Pie | Column switch', () => {
+describe('Plant Progress: the Plants chart as a pie with a Pie | Donut | Column switch', () => {
   it('opens as a pie, in the zones\' colours, and switches to columns', () => {
     const chart = suggestedDashboard(sheet).kpis.find((kpi) => kpi.title === 'Plants by zone number')!;
     expect(chart.visual).toBe('pie');
     expect(chart.zoneColours).toBe(true);
-    expect(chart.views?.map((view) => [view.label, view.visual])).toEqual([['Pie', 'pie'], ['Column', 'column']]);
+    // Each zone's name and share written in its slice, not on lines out to the sides.
+    expect(chart.labelsInside).toBe(true);
+    expect(chart.views?.map((view) => [view.label, view.visual])).toEqual([['Pie', 'pie'], ['Donut', 'donut'], ['Column', 'column']]);
     // Both show the same zone numbers.
     expect(new Set(chart.views!.map((view) => view.groupBy))).toEqual(new Set([key('Zone number')]));
   });

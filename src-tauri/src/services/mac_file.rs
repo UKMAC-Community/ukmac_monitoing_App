@@ -89,6 +89,13 @@ pub struct FileSheet {
     pub template_key: Option<String>,
     #[serde(default)]
     pub columns: Vec<Column>,
+    /// Only in a MAC key: the table's columns are the template's own (the receiving app has the same template), so they are left
+    /// out. This is a fingerprint of them, to refuse a key made with a template this app doesn't have.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub columns_from_template: Option<String>,
+    /// With `columns_from_template`: the key of each of those columns, in order (they depend on how the table came to be, not on the template).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub column_keys: Vec<String>,
     /// The number the next new column's key starts at (`c<n>`).
     #[serde(default = "one")]
     pub next_key: i64,
@@ -202,6 +209,8 @@ fn assemble(conn: &Connection, mac_id: i64, links_only: bool) -> CmdResult<MacFi
             about: sheet.about,
             template_key: sheet.template_key,
             columns: sheet.columns,
+            columns_from_template: None,
+            column_keys: Vec::new(),
             next_key,
             display_order: sheet.display_order,
             dashboard: sheet.dashboard,
@@ -985,6 +994,8 @@ mod tests {
             about: String::new(),
             template_key: None,
             columns: vec![column("c1", "A"), column("c3", "B")],
+            columns_from_template: None,
+            column_keys: Vec::new(),
             next_key,
             display_order: 0,
             dashboard: None,

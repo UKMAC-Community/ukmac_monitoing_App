@@ -1,13 +1,13 @@
 @if (theme.style() === 'soft' && !gated()) {
-  <!-- The Soft theme's icon rail at the window's left edge on every page, as two frosted pieces: the main places at the top, and at the bottom the weather and AI chat of an open MAC, the settings and, beside a sidebar, its fold. -->
-  <nav class="soft-rail" aria-label="Main places">
+  <!-- The Soft theme's icon rail at the window's left edge on every page, as two frosted pieces: the main places at the top, and at the bottom the notices, the weather and AI chat (the open MAC's; on the overview the last MAC open, else the first), the settings and the button that closes and opens the bottom piece (closed, the bottom piece keeps only that button, the top piece above it; the sidebar folds with its own button). -->
+  <nav class="soft-rail" [class.is-hidden]="shell.railHidden()" aria-label="Main places">
     <div class="rail-group">
     <a class="rail-btn" routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }" title="All MACs" aria-label="All MACs"><app-icon name="building" [size]="19" /></a>
     @if (macs.macs().length) {
       <span class="rail-rule"></span>
       <!-- Every MAC, by its first letter, one click from its dashboard (one MAC: one letter). The open one is lit. -->
       @for (mac of macs.macs(); track mac.macId) {
-        <a class="rail-btn rail-mac" [class.active]="mac.macId === openMacId()" [routerLink]="['/mac', mac.macId]" [title]="mac.macName + ' · ' + mac.macCode" [attr.aria-label]="mac.macName">{{ initial(mac.macName) }}</a>
+        <a class="rail-btn rail-mac" [class.active]="mac.macId === openMacId()" [routerLink]="['/mac', mac.macId]" [title]="mac.macName + ' · ' + mac.macCode" [attr.aria-label]="mac.macName"><span class="rail-letter">{{ initial(mac.macName) }}</span></a>
       }
     }
     @if (openMacId(); as macId) {
@@ -23,19 +23,22 @@
     }
     </div>
     <div class="rail-group rail-bottom">
-    <app-notification-bell [macId]="openMacId()" />
-    @if (openMacId(); as macId) {
-      <a class="rail-btn" [routerLink]="['/mac', macId, 'weather']" routerLinkActive="active" title="Weather" aria-label="Weather"><app-icon name="cloud-sun" [size]="19" /></a>
-      <a class="rail-btn" [routerLink]="['/mac', macId, 'assistant']" routerLinkActive="active" title="AI chat: ask about the data" aria-label="AI chat"><app-icon name="sparkles" [size]="19" /></a>
-    }
-    <a class="rail-btn" routerLink="/settings" routerLinkActive="active" title="Settings" aria-label="Settings"><app-icon name="settings" [size]="19" /></a>
-    @if (!onHome() && !onChat()) {
-      <button type="button" class="rail-btn" [title]="shell.collapsed() ? 'Open the sidebar' : 'Fold the sidebar'" [attr.aria-label]="shell.collapsed() ? 'Open the sidebar' : 'Fold the sidebar'" (click)="shell.toggle()"><app-icon name="panel-left" [size]="19" /></button>
-    }
+    <!-- The notices, weather, AI chat and settings: they slide shut under the button below and open again. -->
+    <div class="rail-tools" [attr.inert]="shell.railHidden() ? '' : null">
+      <div class="rail-tools-inner">
+        <app-notification-bell [macId]="openMacId()" />
+        @if (railMacId(); as macId) {
+          <a class="rail-btn" [routerLink]="['/mac', macId, 'weather']" routerLinkActive="active" title="Weather" aria-label="Weather"><app-icon name="cloud-sun" [size]="19" /></a>
+          <a class="rail-btn" [routerLink]="['/mac', macId, 'assistant']" routerLinkActive="active" title="AI chat: ask about the data" aria-label="AI chat"><app-icon name="sparkles" [size]="19" /></a>
+        }
+        <a class="rail-btn" [routerLink]="settingsLink()" routerLinkActive="active" title="Settings" aria-label="Settings"><app-icon name="settings" [size]="19" /></a>
+      </div>
+    </div>
+    <button type="button" class="rail-btn rail-hide" [title]="shell.railHidden() ? 'Show notifications, weather, AI chat and settings' : 'Hide notifications, weather, AI chat and settings'" [attr.aria-label]="shell.railHidden() ? 'Show notifications, weather, AI chat and settings' : 'Hide notifications, weather, AI chat and settings'" [attr.aria-expanded]="!shell.railHidden()" (click)="shell.toggleRail()"><app-icon name="chevron-down" [size]="19" /></button>
     </div>
   </nav>
 }
-@if (!onHome() && !gated() && !onChat()) {
+@if (!onHome() && !gated()) {
 <aside class="sidebar rail-scroll" [class.is-collapsed]="shell.collapsed()">
   <div class="sidebar-header">
     @if (!shell.collapsed()) {
@@ -110,6 +113,7 @@
           [routerLinkActiveOptions]="{ exact: true }"
           #macLink="routerLinkActive"
           [class.is-lit]="openMacId() === mac.macId"
+          [class.rail-dup]="inMac()"
           [title]="inMac() ? 'Dashboard' : mac.macName"
         >
           @if (macLink.isActive) {
@@ -128,7 +132,8 @@
         </a>
         @if (openMacId() === mac.macId) {
           @if (showDataCheck()) {
-            <a class="nav-link" [routerLink]="['/mac', mac.macId, 'data-check']" routerLinkActive="active" #dcLink="routerLinkActive" title="Data Check: which columns still have nothing entered">
+            <!-- Dashboard, Data Check and Zone Map are on the icon rail too: folded beside it, the menu leaves them out (rail-dup, soft.css). -->
+            <a class="nav-link rail-dup" [routerLink]="['/mac', mac.macId, 'data-check']" routerLinkActive="active" #dcLink="routerLinkActive" title="Data Check: which columns still have nothing entered">
               @if (dcLink.isActive) {
                 <span class="nav-pill"></span>
               }
@@ -158,7 +163,7 @@
             <span class="nav-section-label">Farm Layout</span>
           }
           @if (showZoneMap()) {
-            <a class="nav-link" [routerLink]="['/mac', mac.macId, 'zone-map']" routerLinkActive="active" #zmLink="routerLinkActive" title="Zone Map">
+            <a class="nav-link rail-dup" [routerLink]="['/mac', mac.macId, 'zone-map']" routerLinkActive="active" #zmLink="routerLinkActive" title="Zone Map">
               @if (zmLink.isActive) {
                 <span class="nav-pill"></span>
               }
@@ -217,7 +222,11 @@
                           [title]="stageText(stage) + ': ' + stage.detail"
                           [attr.aria-label]="stageText(stage) + ': ' + stage.detail"
                         >
-                          <span class="stage-ring" aria-hidden="true"></span>
+                          @if (stage.state === 'done') {
+                            <app-icon name="check" [size]="11" />
+                          } @else {
+                            <span class="stage-ring" aria-hidden="true"></span>
+                          }
                           @if (stageShort(stage); as short) {
                             <span class="stage-text">{{ short }}</span>
                           }
@@ -239,7 +248,7 @@
   </nav>
 
   <div class="sidebar-footer">
-    <a class="user-menu-trigger" routerLink="/settings" title="Where the data is kept">
+    <a class="user-menu-trigger" [routerLink]="settingsLink()" title="Where the data is kept">
       <span class="avatar is-sm">@if (who().initial) { {{ who().initial }} } @else { <app-icon name="laptop" [size]="14" /> }</span>
       @if (!shell.collapsed()) {
         <span class="user-menu-info">
@@ -287,8 +296,20 @@
         </button>
       }
       @if (onTable() || zoneMapZones()) {
-        <button type="button" class="btn btn-secondary btn-sm" title="Which column of the Google Sheet fills which column of this table" (click)="columns()">
-          <app-icon name="columns" /> Columns
+        <button
+          type="button"
+          class="btn btn-secondary btn-sm"
+          [class.is-busy]="google.connectionsBusy()"
+          [disabled]="google.connectionsBusy()"
+          [attr.aria-busy]="google.connectionsBusy()"
+          title="Which column of the Google Sheet fills which column of this table"
+          (click)="columns()"
+        >
+          @if (google.connectionsBusy()) {
+            <span class="spinner-sm"></span> Reading…
+          } @else {
+            <app-icon name="columns" /> Columns
+          }
         </button>
       }
       @if (onMacPage(); as macId) {

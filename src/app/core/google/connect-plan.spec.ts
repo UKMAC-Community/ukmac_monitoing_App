@@ -4,7 +4,7 @@ import { loadExcel } from '@shared/excel/exceljs';
 import { plainLayout } from '@shared/excel/file-layout';
 import { readExcelSheets } from '@shared/excel/sheet-from-excel';
 import { makeSheet } from '@shared/testing/test-helpers';
-import { carriedMapping, defaultTab, linkChanged, linkHeaderMap, linkLayout, looseName } from './connect-plan';
+import { carriedMapping, defaultTab, linkChanged, linkHeaderMap, linkLayout, looseName, movedTab } from './connect-plan';
 import { cellsFor, mappingFromLink, matchHeaders } from './sheet-sync';
 
 const soilColumns: Column[] = [
@@ -156,13 +156,32 @@ describe('connecting a MAC to one Google Sheet', () => {
       expect(defaultTab(makeSheet(6, 'Harvest', []), tabs, null, 's')).toBeNull();
     });
 
-    it('is the tab it reads now when it reads this sheet, and none when it reads another (its link stays)', () => {
+    it('is the tab it reads now when it reads this sheet', () => {
       expect(defaultTab(soil, tabs, { spreadsheetId: 's', tabTitle: 'Old soil' }, 's')).toBe('Old soil');
-      expect(defaultTab(soil, tabs, { spreadsheetId: 'other', tabTitle: 'Soil Preparation' }, 's')).toBeNull();
     });
 
-    it('is never picked for Zones by itself: a read would replace the map', () => {
-      expect(defaultTab(makeSheet(1, 'Zones', [], [], 'zones'), tabs, null, 's')).toBeNull();
+    it('is the tab of the same name when it reads another sheet (the real one after a test copy), written loosely too', () => {
+      expect(defaultTab(soil, tabs, { spreadsheetId: 'test', tabTitle: 'Old soil' }, 's')).toBe('Old soil');
+      expect(defaultTab(makeSheet(11, 'QA/QC Management', []), [{ name: 'QA_QC' }], { spreadsheetId: 'test', tabTitle: 'QA QC' }, 's')).toBe('QA_QC');
+      // Two tables reading one tab both follow it.
+      const nursery = [{ name: 'Nursery Progress' }, { name: 'Harvest' }];
+      const link = { spreadsheetId: 'test', tabTitle: 'Nursery Progress' };
+      expect([makeSheet(16, 'Batch', [], [], 'batches'), makeSheet(3, 'Nursery Progress', [], [], 'nursery-batches')].map((table) => defaultTab(table, nursery, link, 's'))).toEqual([
+        'Nursery Progress',
+        'Nursery Progress',
+      ]);
+    });
+
+    it('is found by its name when it reads another sheet that has no tab of its link’s name', () => {
+      expect(defaultTab(soil, tabs, { spreadsheetId: 'test', tabTitle: 'Soil 2025' }, 's')).toBe('Soil Preparation');
+      expect(defaultTab(makeSheet(6, 'Harvest', []), tabs, { spreadsheetId: 'test', tabTitle: 'Harvest' }, 's')).toBeNull();
+    });
+
+    it('is never picked for Zones by its name: a read would replace the map; one read from Google already keeps its tab', () => {
+      const zones = makeSheet(1, 'Zones', [], [], 'zones');
+      expect(defaultTab(zones, tabs, null, 's')).toBeNull();
+      expect(defaultTab(zones, tabs, { spreadsheetId: 'test', tabTitle: 'Zone_Map_Data' }, 's')).toBeNull();
+      expect(defaultTab(zones, [...tabs, { name: 'Zone_Map_Data' }], { spreadsheetId: 'test', tabTitle: 'Zone_Map_Data' }, 's')).toBe('Zone_Map_Data');
     });
 
     it("pairs Fertigation with the farm sheet's Fertilizer tab, Pesticides with its Fungicide tab, Pruning with Pruning", () => {
@@ -210,5 +229,26 @@ describe('connecting a table to another Google Sheet (the real one after a test 
     const sync = { headers: ['Block #', 'Furrow #', 'Zone plot'], positions: [1, 2, 3] };
     // The names would put Furrow # nowhere and Zone plot under Zone plot; Block # was matched to it by hand and wins.
     expect(carriedMapping(columns, sync, remembered, { c1: 3, c11: 2 })).toEqual({ c1: 1 });
+  });
+});
+
+describe('a tab that is gone', () => {
+  const tabs = (...names: string[]) => names.map((name) => ({ name }));
+  const pesticides = makeSheet(9, 'Pesticides', [], [], 'pesticides');
+
+  it("is followed to the one tab the farm's sheet calls the table now", () => {
+    expect(movedTab(pesticides, tabs('Fertilizer', 'Pesticide', 'Harvest'), 'Fungicide')?.name).toBe('Pesticide');
+    // By the table's own name, too.
+    expect(movedTab(pesticides, tabs('Fertilizer', 'pesticides'), 'Fungicide')?.name).toBe('pesticides');
+  });
+
+  it('is not followed to a tab chosen by guess: none, or more than one, that goes by its names', () => {
+    expect(movedTab(pesticides, tabs('Fertilizer', 'Harvest'), 'Fungicide')).toBeNull();
+    expect(movedTab(pesticides, tabs('Pesticide', 'Pesticides'), 'Fungicide')).toBeNull();
+    expect(movedTab(makeSheet(1, 'Zones', [], [], 'zones'), tabs('Zones'), 'Zone_Map_Data')).toBeNull();
+  });
+
+  it("pairs a new Pesticides table with the farm's Pesticide tab before its old Fungicide one", () => {
+    expect(defaultTab(pesticides, tabs('Fungicide', 'Pesticide'), null, 's')).toBe('Pesticide');
   });
 });

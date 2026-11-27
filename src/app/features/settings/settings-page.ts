@@ -1,7 +1,7 @@
 import { AssistantCard } from '@features/assistant/assistant-card';
 import { ChangeDetectionStrategy, Component, computed, ElementRef, inject, OnInit, signal, viewChild } from '@angular/core';
 
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 
 import { GoogleSignIn } from '@core/layout/google-sign-in';
 import { Icon } from '@shared/ui/icon';
@@ -15,6 +15,7 @@ import { ACCENTS, COLUMN_SPACINGS, ROW_HEIGHTS, STYLES, Theme } from '@core/them
 import { Toasts } from '@core/toast';
 import { AppUpdater } from '@core/updater';
 import { baseName } from '@core/paths';
+import { WorkbookStore } from '@core/workbook-store';
 
 /** Google sign-in and the sheets read from it, Power BI, backups, and where the data is kept. */
 @Component({
@@ -24,7 +25,7 @@ import { baseName } from '@core/paths';
   template: `
     <div class="page">
       <header class="page-header">
-        <a class="page-back-icon" routerLink="/" title="Back to UKMAC" aria-label="Back"><app-icon name="arrow-left" [size]="16" /></a>
+        <a class="page-back-icon" [routerLink]="back().link" [title]="back().title" aria-label="Back"><app-icon name="arrow-left" [size]="16" /></a>
         <div class="page-header-text">
           <h1 class="page-title">Settings</h1>
           <p class="page-desc">How the app looks, your Google account, Power BI, backups and updates.</p>
@@ -544,6 +545,13 @@ export class SettingsPage implements OnInit {
   readonly google = inject(Google);
   readonly autoSync = inject(AutoSync);
   readonly theme = inject(Theme);
+  private readonly store = inject(WorkbookStore);
+  private readonly router = inject(Router);
+  /** Opened inside a MAC, the arrow goes back to it; on its own, to the MACs. */
+  readonly back = computed(() => {
+    const mac = this.router.url.startsWith('/mac/') ? this.store.mac() : null;
+    return mac ? { link: ['/mac', mac.macId] as unknown[], title: `Back to ${mac.macName}` } : { link: ['/'] as unknown[], title: 'Back to UKMAC' };
+  });
   readonly styles = STYLES;
   readonly accents = ACCENTS;
   readonly rowHeights = ROW_HEIGHTS;

@@ -7,8 +7,10 @@ import { addDays, buildRecords, daysAsked, parseDates } from './assistant-contex
 /**
  * Retrieval for the local assistant. A small model can't search or add up a farm's tables, so the app does: it works out from the
  * question which table it is about and what is being asked (a count, a total, the most, a list, what happened, what doesn't fit),
- * runs those queries on the tables, and hands the model the exact results with a few matching records. The model only puts them into
- * words. Each query is kept with its result so the person can see what was run.
+ * runs those queries on the tables. A count, a total, a list, empty cells or a table's summary the app then says itself, in its own
+ * plain sentences (a 1.5B model given "113 records" wrote "165 records not associated with the big zone"); only what happened on a day or
+ * to a plot, and a search of the records, go to the model to put into words. Each query is kept with its result so the person can see
+ * what was run. A greeting or a thank-you is answered as one, not searched for in the tables.
  */
 
 /** A table a query read, the columns it used, and how many of its records it looked at: the reference of an answer. */
@@ -32,6 +34,8 @@ export interface Query {
   /** How many records it came to. */
   rows: number;
   warn?: boolean;
+  /** The answer, said by the app itself: what the query found, in plain sentences (none: the model puts it into words). */
+  say?: string;
 }
 
 /** What a follow-up question may take from the one before it. */
@@ -295,6 +299,8 @@ const FOLLOW_KEEP = 320;
  * follows, so it keeps its table, its zone or plot and its days, as a person would mean it; the model is told what it follows.
  */
 export function runRag(question: string, sheets: readonly SheetWithRows[], today = todayIso(), before: Carry | null = null): Rag {
+  const chat = smallTalk(question, sheets, today);
+  if (chat) return { understood: [], queries: [], context: '', sources: [], notes: [], records: 0, found: true, direct: chat, carry: before ?? { sheet: null, filters: [], kinds: [] } };
   const follows = !!before?.question && words(question).length <= FOLLOW_WORDS && FOLLOWS.test(question.toLowerCase());
   if (!follows) return runOnce(question, sheets, today, before);
   // One that names a table, a zone or a plot, or days, of its own changes the subject: it only takes the table and what was asked from before.
@@ -306,6 +312,53 @@ export function runRag(question: string, sheets: readonly SheetWithRows[], today
   rag.understood.unshift(`Following on from: ${before!.question}`);
   rag.carry = { ...rag.carry, question: joined };
   return rag;
+}
+
+/** Words a greeting, a thank-you or a "what can you do" is made of: a message of only these is not a question about the tables. */
+const GREETING = /^(hi|hello|hey|hiya|yo|good morning|good afternoon|good evening|morning|sup)$/;
+const THANKS = /^(thanks?|thank you|thx|ty|ok|okay|cool|great|nice|good|got it)$/;
+const HELP = /^(help|who are you|what can you do|what do you do|how does this work|what is this)$/;
+const FILLER = /\b(there|again|assistant|bot|ai|so much|very much|a lot|please|you|all|everyone|bro)\b/g;
+const TALK_WORDS = 5;
+
+/** A greeting, a thank-you or "what can you do", alone: answered as one, with a few questions it can take on this MAC's tables. */
+function smallTalk(question: string, sheets: readonly SheetWithRows[], today: string): string | null {
+  const said = words(question);
+  if (!said.length || said.length > TALK_WORDS) return null;
+  const bare = said.join(' ').replace(FILLER, ' ').replace(/\s+/g, ' ').trim();
+  const kind = GREETING.test(bare) ? 'hello' : THANKS.test(bare) ? 'thanks' : HELP.test(said.join(' ')) || HELP.test(bare) ? 'help' : null;
+  if (!kind) return null;
+  if (kind === 'thanks') return "You're welcome! Ask me anything else about the tables.";
+  const examples = examplesFor(sheets, today);
+  const lead = kind === 'hello' ? 'Hello! Ask me about the tables of this MAC: I can count, add up and list their records, and tell you what happened on a day or to a plot.' : 'I answer questions about the tables of this MAC: I count, add up and list their records, and tell you what happened on a day or to a plot.';
+  return `${lead}${examples.length ? `\nFor example:\n${examples.map((example) => `- ${example}`).join('\n')}` : ''}`;
+}
+
+/** A few questions this MAC's own tables can answer: the plots by zone, a total of a number column, the latest day with records. */
+function examplesFor(sheets: readonly SheetWithRows[], today: string): string[] {
+  const out: string[] = [];
+  const zones = sheets.find((sheet) => sheet.templateKey === 'zones' && sheet.rows.length);
+  if (zones) out.push('How many plots are in each zone?');
+  // A total of a dated log's number column (Harvest first): what the farm records day by day.
+  const logs = sheets.filter((sheet) => sheet.rows.length && sheet.templateKey !== 'zones' && sheet.columns.some((column) => column.type === 'date'));
+  for (const sheet of [...logs.filter((sheet) => sheet.templateKey === 'harvest'), ...logs]) {
+    const measure = sheet.columns.find((column) => column.type === 'number' && !NOT_MEASURE.has(column.name.trim().toLowerCase()));
+    if (measure) {
+      out.push(`Total ${measure.name.trim().toLowerCase()} in ${sheet.title}?`);
+      break;
+    }
+  }
+  let latest = '';
+  for (const sheet of sheets) {
+    const date = sheet.columns.find((column) => column.type === 'date');
+    if (!date) continue;
+    for (const row of sheet.rows) {
+      const day = String(row.data[date.key] ?? '').slice(0, 10);
+      if (isIsoDate(day) && day <= today && day > latest) latest = day;
+    }
+  }
+  if (latest) out.push(`What happened on ${formatDate(latest)}?`);
+  return out;
 }
 
 function runOnce(question: string, sheets: readonly SheetWithRows[], today = todayIso(), before: Carry | null = null): Rag {
@@ -394,6 +447,9 @@ function runOnce(question: string, sheets: readonly SheetWithRows[], today = tod
       sql: `${table.sheet.title}: for each column, how many of its ${number(table.sheet.rows.length)} records have nothing entered`,
       lines: empty.length ? empty.slice(0, 12).map((item) => `${item.col.name}: ${number(item.count)} of ${number(table!.sheet.rows.length)} empty`) : ['Every cell is filled in.'],
       rows: empty.length,
+      say: empty.length
+        ? [`Empty cells in ${table.sheet.title} (${number(table.sheet.rows.length)} records):`, ...empty.slice(0, 12).map((item) => `- ${item.col.name}: ${number(item.count)} empty`)].join('\n')
+        : `Every cell in ${table.sheet.title} is filled in.`,
     });
   }
 
@@ -421,6 +477,7 @@ function runOnce(question: string, sheets: readonly SheetWithRows[], today = tod
         sql: `Every table: records ${lookup.looked.join(' and ')}, by plot`,
         lines: lookup.records ? lookup.text.split('\n').filter((line) => line.trim() !== '') : ['No record in any table matches.'],
         rows: lookup.records,
+        say: lookup.say || undefined,
       });
     }
   }
@@ -437,7 +494,9 @@ function runOnce(question: string, sheets: readonly SheetWithRows[], today = tod
       const values = rows.map((row) => asNumber(table.value(row, col))).filter((value): value is number => value !== null);
       if (values.length) lines.push(`${col.name}: total ${number(values.reduce((a, b) => a + b, 0))}, average ${number(values.reduce((a, b) => a + b, 0) / values.length)} (${number(values.length)} records)`);
     }
-    queries.push({ title: `Summary of ${table.sheet.title}`, call: callOf('summarize', [`table: ${quote(table.sheet.title)}`]), sources: [sourceOf(table, [table.date?.name, ...table.cols.filter((item) => item.kind === 'measure').slice(0, 6).map((item) => item.name)], rows.length)], sql: `${table.sheet.title}: how many records, the days they cover, each number column's total and average`, lines, rows: rows.length });
+    const scope = scopeOf(plan);
+    const say = [`${table.sheet.title} has **${number(rows.length)}** record${rows.length === 1 ? '' : 's'}${scope}.`, ...lines.slice(1).map((line) => `- ${line}`)].join('\n');
+    queries.push({ title: `Summary of ${table.sheet.title}`, call: callOf('summarize', [`table: ${quote(table.sheet.title)}`]), sources: [sourceOf(table, [table.date?.name, ...table.cols.filter((item) => item.kind === 'measure').slice(0, 6).map((item) => item.name)], rows.length)], sql: `${table.sheet.title}: how many records, the days they cover, each number column's total and average`, lines, rows: rows.length, say });
   }
 
   // Nothing above fits: look for the records that share the most words with the question.
@@ -474,7 +533,11 @@ function runOnce(question: string, sheets: readonly SheetWithRows[], today = tod
       ? `I checked every table and found ${notes.length} thing${notes.length === 1 ? '' : 's'} that ${notes.length === 1 ? "doesn't" : "don't"} fit:\n${notes.map((note) => `• ${note}`).join('\n')}`
       : "I checked every table and found nothing that doesn't fit: no record before its plot was planted, none without a plot, none in the future, and no number far from the rest of its column.";
   }
-  else if (queries.length === 1 && queries[0].rows === 0 && queries[0].lines.length === 1 && /^(No record|Every cell)/.test(queries[0].lines[0])) direct = queries[0].lines[0];
+  else if (queries.length === 1 && queries[0].rows === 0 && queries[0].lines.length === 1 && /^(No record|Every cell)/.test(queries[0].lines[0]) && !queries[0].say) direct = queries[0].lines[0];
+  // Counts, totals, lists, empty cells, a table's summary: exact, so the app says them itself rather than a small model retelling them.
+  else if (!recordsText && queries.length && queries.every((query) => query.say)) direct = queries.map((query) => query.say).join('\n\n');
+  // The records of a day or a plot, found and nothing else asked: the app lays them out itself (by table, a line for each record).
+  else if (queries.length === 1 && queries[0].title === 'Searched every table for the day or plot' && queries[0].say) direct = queries[0].say;
   return {
     understood,
     queries,
@@ -524,7 +587,7 @@ function runMeasure(table: Table, ctx: Ctx, question: string, text: string, kind
   const whereText = where.length ? ` where ${where.join(' and ')}` : '';
 
   // The column to group by: one the question names with "per", "by", "each" or "in the" (the zone), other than what is counted or added up.
-  const noun = /(?:how many|number of|count of|list|which|show|name|what are|tell me what)\s+(?:the\s+)?([\p{L}\p{N}\s-]+?)(?:\s+(?:in|on|at|are|is|do|does|did|have|has|were|was|per|by|for|of|from|across|each|there)\b|$|\?)/u.exec(text)?.[1] ?? '';
+  const noun = /(?:how many|number of|count of|list|which|show|name|what are|tell me what)\s+(?:the\s+)?([\p{L}\p{N}\s-]+?)(?:\s+(?:in|on|at|are|is|do|does|did|have|has|were|was|per|by|for|of|from|across|each|there)\b|$|[?.,;!])/u.exec(text)?.[1] ?? '';
   const nounWords = tokens(noun).filter((word) => !STOP.has(word));
   // The column counted or listed: the longest name made of the noun's words, the later in the noun the better ("zone plot" is about plots).
   const counted = nounWords.length
@@ -538,7 +601,8 @@ function runMeasure(table: Table, ctx: Ctx, question: string, text: string, kind
   const countsAColumn = !wantsMeasure && !counted && !!measure && measure.hit > 0 && measure.hit === measure.col.words.length;
   const useMeasure = measure && (wantsMeasure ? true : countsAColumn) && (measure.hit > 0 || wantsMeasure) ? measure.col : null;
 
-  const groupWanted = /\b(per|by|each|every|in the|in a|across|which|break ?down|split)\b/.test(text) || kinds.includes('max') || kinds.includes('min');
+  // "which zones are active" lists the zones: "which" groups only when nothing is counted ("which plot harvested the most" groups by plot).
+  const groupWanted = /\b(per|by|each|every|in the|in a|across|break ?down|split)\b/.test(text) || (/\bwhich\b/.test(text) && !counted) || kinds.includes('max') || kinds.includes('min');
   const entityCols: { col: Col; owner: Table }[] = [...table.cols.filter((col) => col.kind === 'entity').map((col) => ({ col, owner: table })), ...(ctx.zones && ctx.zones !== table ? ctx.zones.cols.filter((col) => col.kind === 'entity').map((col) => ({ col, owner: ctx.zones! })) : [])];
   const groupCandidates = entityCols
     .filter((item) => item.col !== counted && item.col !== useMeasure && named(item.col) > 0 && !plan.filters.some((filter) => filter.col === item.col))
@@ -569,7 +633,8 @@ function runMeasure(table: Table, ctx: Ctx, question: string, text: string, kind
     const verb = !wantsMeasure ? 'total' : kinds.includes('average') ? 'average' : kinds.includes('max') && !group && !kinds.includes('sum') ? 'highest' : kinds.includes('min') && !group && !kinds.includes('sum') ? 'lowest' : 'total';
     const values = rows.map((row) => ({ row, value: asNumber(table.value(row, useMeasure)) })).filter((item): item is { row: Row; value: number } => item.value !== null);
     const sql = `${table.sheet.title}: ${verb} of ${useMeasure.name}${whereText}${group ? `, grouped by ${group.col.name}` : ''}`;
-    if (!values.length) return { ...meta, title: `${cap(verb)} of ${useMeasure.name}`, sql, lines: [`No ${useMeasure.name} entered${whereText ? ` for this selection` : ''}.`], rows: 0 };
+    const scope = scopeOf(plan);
+    if (!values.length) return { ...meta, title: `${cap(verb)} of ${useMeasure.name}`, sql, lines: [`No ${useMeasure.name} entered${whereText ? ` for this selection` : ''}.`], rows: 0, say: `No ${useMeasure.name} is entered in ${table.sheet.title}${scope}.` };
     understood.push(`Measure: ${useMeasure.name}`);
     if (grouper) {
       understood.push(`Grouped by ${group!.col.name}`);
@@ -588,16 +653,20 @@ function runMeasure(table: Table, ctx: Ctx, question: string, text: string, kind
       if (entries.length > top) lines.push(`(+${entries.length - top} more groups)`);
       const grand = verb === 'average' ? values.reduce((sum, item) => sum + item.value, 0) / values.length : values.reduce((sum, item) => sum + item.value, 0);
       lines.push(`${verb === 'average' ? 'Average over all' : 'All together'}: ${number(grand)}`);
-      return { ...meta, title: `${cap(verb)} of ${useMeasure.name} by ${group!.col.name}`, sql, lines, rows: values.length };
+      const say = [`${cap(verb)} of ${useMeasure.name} in ${table.sheet.title}${scope}, by ${group!.col.name}:`, ...lines.map((line) => `- ${line}`)].join('\n');
+      return { ...meta, title: `${cap(verb)} of ${useMeasure.name} by ${group!.col.name}`, sql, lines, rows: values.length, say };
     }
     if (kinds.includes('max') || kinds.includes('min')) {
       const order = kinds.includes('min') ? 1 : -1;
       const label = (row: Row) => [table.plot ? table.value(row, table.plot) : '', table.date ? formatDate(String(row.data[table.date.column.key] ?? '').slice(0, 10)) : ''].filter(Boolean).join(' · ') || `row ${row.rowId}`;
       const top = [...values].sort((a, b) => order * (a.value - b.value)).slice(0, 5);
-      return { ...meta, title: `${kinds.includes('min') ? 'Lowest' : 'Highest'} ${useMeasure.name}`, sql: `${sql}, five records`, lines: top.map((item) => `${label(item.row)}: ${number(item.value)}`), rows: values.length };
+      const lines = top.map((item) => `${label(item.row)}: ${number(item.value)}`);
+      const say = [`The ${kinds.includes('min') ? 'lowest' : 'highest'} ${useMeasure.name} in ${table.sheet.title}${scope} (of ${number(values.length)} records):`, ...lines.map((line) => `- ${line}`)].join('\n');
+      return { ...meta, title: `${kinds.includes('min') ? 'Lowest' : 'Highest'} ${useMeasure.name}`, sql: `${sql}, five records`, lines, rows: values.length, say };
     }
     const result = verb === 'average' ? values.reduce((sum, item) => sum + item.value, 0) / values.length : values.reduce((sum, item) => sum + item.value, 0);
-    return { ...meta, title: `${cap(verb)} of ${useMeasure.name}`, sql, lines: [`${number(result)} (from ${number(values.length)} record${values.length === 1 ? '' : 's'})`], rows: values.length };
+    const say = `The ${verb} of ${useMeasure.name} in ${table.sheet.title}${scope} is **${number(result)}**, from ${number(values.length)} record${values.length === 1 ? '' : 's'}.`;
+    return { ...meta, title: `${cap(verb)} of ${useMeasure.name}`, sql, lines: [`${number(result)} (from ${number(values.length)} record${values.length === 1 ? '' : 's'})`], rows: values.length, say };
   }
 
   // A count: the records, or the different values of the column that is counted ("plots"), by group when asked.
@@ -609,6 +678,14 @@ function runMeasure(table: Table, ctx: Ctx, question: string, text: string, kind
   const total = distinct(rows);
   const nounText = countCol ? (/s$/i.test(noun1) || total === 1 ? noun1.toLowerCase() : `${noun1.toLowerCase()}s`) : total === 1 ? 'record' : 'records';
   const lines = [`${number(total)} ${nounText} in total`];
+  const scope = scopeOf(plan);
+  const say: string[] = [];
+  // The records' plots, where the table has them: "zone" here often means the plots, so a count of the zones says the plots too.
+  const plotCol = table.plot;
+  const plotsOf = (list: Row[]) => (plotCol ? [...new Set(list.map((row) => table.value(row, plotCol)).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })) : []);
+  const plots = plotsOf(rows);
+  const plotWord = (n: number) => (n === 1 ? 'plot' : 'plots');
+  const recordWord = (n: number) => (n === 1 ? 'record' : 'records');
   if (grouper) {
     understood.push(`Grouped by ${group!.col.name}`);
     const parts = new Map<string, Row[]>();
@@ -616,12 +693,50 @@ function runMeasure(table: Table, ctx: Ctx, question: string, text: string, kind
     const counts = new Map<string, number>([...parts].map(([key, list]) => [key, distinct(list)]));
     lines.push(...breakdown(counts, 30).map((line) => `By ${group!.col.name} — ${line}`));
     if (counts.size > 30) lines.push(`(+${counts.size - 30} more groups)`);
+    say.push(`**${number(total)}** ${nounText} in ${table.sheet.title}${scope}, by ${group!.col.name}:`, ...breakdown(counts, 30).map((line) => `- ${line}`));
+    if (counts.size > 30) say.push(`- and ${counts.size - 30} more`);
+  } else if (countCol && countCol !== plotCol && plotCol && plots.length) {
+    // "how many zone active": the plots that match, then the zones (or whatever was counted) they are in, each with its plots.
+    const byValue = new Map<string, number>();
+    for (const row of rows) {
+      const value = table.value(row, countCol);
+      if (value) byValue.set(value, (byValue.get(value) ?? 0) + 1);
+    }
+    const perValue = new Map([...byValue.keys()].map((value) => [value, plotsOf(rows.filter((row) => table.value(row, countCol) === value)).length]));
+    lines.push(`${number(plots.length)} ${plotWord(plots.length)} (${number(rows.length)} ${recordWord(rows.length)})`, ...breakdown(perValue, 30).map((line) => `By ${countCol.name} — ${line} ${plotWord(Number(line.split(': ').at(-1)!.replace(/,/g, '')))}`));
+    say.push(`**${number(plots.length)}** ${plotWord(plots.length)} in ${table.sheet.title}${scope}, in **${number(total)}** ${nounText}:`, ...breakdown(perValue, 30).map((line) => `- ${line} ${plotWord(Number(line.split(': ').at(-1)!.replace(/,/g, '')))}`));
+    if (perValue.size > 30) say.push(`- and ${perValue.size - 30} more`);
+  } else if (countCol) {
+    say.push(`There ${total === 1 ? 'is' : 'are'} **${number(total)}** ${nounText} in ${table.sheet.title}${scope}${countCol !== plotCol && rows.length !== total ? `, in ${number(rows.length)} ${recordWord(rows.length)}` : ''}.`);
+  } else {
+    say.push(`${table.sheet.title} has **${number(total)}** ${recordWord(total)}${scope}${plotCol && plots.length && plots.length !== total ? `, for ${number(plots.length)} ${plotWord(plots.length)}` : ''}.`);
   }
-  if (kinds.includes('list') && countCol) {
-    const values = [...new Set(rows.map((row) => table.value(row, countCol)).filter(Boolean))];
-    lines.push(`${countCol.name}: ${values.slice(0, 40).join(', ')}${values.length > 40 ? ` (+${values.length - 40} more)` : ''}`);
+  if (kinds.includes('list')) {
+    // Listed: what was counted, and the plots of the records (all of them: the app writes them, not the model).
+    if (countCol && countCol !== plotCol) {
+      const values = [...new Set(rows.map((row) => table.value(row, countCol)).filter(Boolean))];
+      lines.push(`${countCol.name}: ${values.slice(0, 40).join(', ')}${values.length > 40 ? ` (+${values.length - 40} more)` : ''}`);
+      if (!say.some((line) => line.startsWith('- '))) say.push(`${countCol.name}: ${values.slice(0, LIST_MOST).join(', ')}${values.length > LIST_MOST ? ` and ${values.length - LIST_MOST} more` : ''}`);
+    }
+    if (plotCol && plots.length) {
+      lines.push(`${plotCol.name}: ${plots.slice(0, 40).join(', ')}${plots.length > 40 ? ` (+${plots.length - 40} more)` : ''}`);
+      say.push(`${cap(plotWord(plots.length))}: ${plots.slice(0, LIST_MOST).join(', ')}${plots.length > LIST_MOST ? ` and ${plots.length - LIST_MOST} more` : ''}`);
+    } else if (!countCol) {
+      const label = (row: Row) => table.cols.filter((col) => col.kind === 'entity' || col.kind === 'date').slice(0, 3).map((col) => (col.kind === 'date' && isIsoDate(table.value(row, col).slice(0, 10)) ? formatDate(table.value(row, col).slice(0, 10)) : table.value(row, col))).filter(Boolean).join(' · ') || `row ${row.rowId}`;
+      say.push(...rows.slice(0, LIST_MOST).map((row) => `- ${label(row)}`));
+      if (rows.length > LIST_MOST) say.push(`- and ${rows.length - LIST_MOST} more`);
+    }
   }
-  return { ...meta, title: `Count of ${noun1} in ${table.sheet.title}`, sql, lines, rows: rows.length };
+  return { ...meta, title: `Count of ${noun1} in ${table.sheet.title}`, sql, lines, rows: rows.length, say: say.join('\n') };
+}
+
+/** The most a list the app writes names: the rest are counted. */
+const LIST_MOST = 300;
+
+/** What a query was narrowed to, in words: " with Plot status Active, in November". */
+function scopeOf(plan: Plan): string {
+  const parts = [plan.filters.length ? `with ${plan.filters.map((filter) => `${filter.col.name} ${filter.value}`).join(' and ')}` : '', plan.spans.length ? `${plan.spans.length === 1 && /^\d/.test(plan.spans[0].label) ? 'on' : 'in'} ${plan.spans.map((span) => span.label).join(' and ')}` : ''].filter(Boolean);
+  return parts.length ? ` ${parts.join(', ')}` : '';
 }
 
 const cap = (text: string) => text[0].toUpperCase() + text.slice(1);

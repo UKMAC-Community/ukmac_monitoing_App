@@ -20,6 +20,11 @@ export interface ExcelSheetData {
   rows: string[][];
   /** Per header, whether Excel kept it as a date. */
   dateLike: boolean[];
+  /**
+   * The number under each cell Excel kept as a date, by its place (`row:header`, as in `rows`): what a column of numbers reads
+   * there, when the sheet shows a quantity as a date by mistake (5 as 1900-01-04).
+   */
+  dateNumbers?: Map<string, string>;
   /** The sheet has more rows than are read (the first `MAX_IMPORT_ROWS` are). */
   truncated?: boolean;
 }
@@ -57,6 +62,7 @@ export async function readExcelSheets(bytes: ArrayBuffer, set?: { tab: string; l
     const { headers, positions } = syncHeaders(worksheet, layout, date1904);
     const rows: string[][] = [];
     const dateLike = headers.map(() => false);
+    const dateNumbers = new Map<string, string>();
     let truncated = false;
     for (let at = layout.dataFrom; at <= worksheet.rowCount; at += 1) {
       const row = worksheet.getRow(at);
@@ -66,13 +72,14 @@ export async function readExcelSheets(bytes: ArrayBuffer, set?: { tab: string; l
         break;
       }
       const cells = positions.map((position, index) => {
-        const { text, date } = plainText(row.getCell(position).value, date1904);
+        const { text, date, number } = plainText(row.getCell(position).value, date1904);
         if (date && text) dateLike[index] = true;
+        if (date && text && number !== undefined) dateNumbers.set(`${rows.length}:${index}`, String(number));
         return text;
       });
       if (cells.some(Boolean)) rows.push(cells);
     }
-    out.push({ name: worksheet.name, headerRow: layout.headerFrom, layout, auto: plainLayout(headerRow), headers, positions, rows, dateLike, truncated });
+    out.push({ name: worksheet.name, headerRow: layout.headerFrom, layout, auto: plainLayout(headerRow), headers, positions, rows, dateLike, dateNumbers, truncated });
   }
   if (!out.length) throw new Error('The workbook has no sheet with data.');
   return out;

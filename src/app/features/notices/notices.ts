@@ -14,6 +14,8 @@ export interface Notice {
   detail: string;
   /** Where clicking it goes. */
   link: unknown[];
+  /** The MAC it is about (none for the app's own, such as an update), named when every MAC's are listed. */
+  mac?: { macId: number; code: string; name: string };
 }
 
 export interface NoticeInput {
@@ -41,15 +43,43 @@ function named(names: string[]): string {
   return names.length > NAMED ? `${shown} and ${names.length - NAMED} more` : shown;
 }
 
+/** The open MAC's notices and the app's update (no MAC open: the update only). */
 export function notices(input: NoticeInput): Notice[] {
+  return input.macId === null ? appNotices(input.update, null) : [...appNotices(input.update, input.macId), ...macNotices({ ...input, macId: input.macId })];
+}
+
+/** A MAC to tell about, with its tables. */
+export interface NoticeMac {
+  macId: number;
+  macCode: string;
+  macName: string;
+  sheets: readonly SheetWithRows[];
+}
+
+/** Every MAC's notices and the app's update, each MAC's named on its notices. `openMacId`: where Settings opens for the update. */
+export function allNotices(input: Omit<NoticeInput, 'macId' | 'sheets'> & { macs: readonly NoticeMac[]; openMacId: number | null }): Notice[] {
+  const out = appNotices(input.update, input.openMacId);
+  for (const mac of input.macs) {
+    const about = { macId: mac.macId, code: mac.macCode, name: mac.macName };
+    for (const item of macNotices({ ...input, macId: mac.macId, sheets: mac.sheets })) out.push({ ...item, id: `${mac.macId}:${item.id}`, mac: about });
+  }
+  return out;
+}
+
+/** The app's own: an update offered or installed, new screens. Settings opens inside the open MAC. */
+export function appNotices(update: NoticeInput['update'], macId: number | null): Notice[] {
   const out: Notice[] = [];
-  const { update, macId } = input;
+  const settings: unknown[] = macId === null ? ['/settings'] : ['/mac', macId, 'settings'];
+  if (update.offered) out.push({ id: 'update', tone: 'warning', icon: 'download', title: `Version ${update.offered} is ready`, detail: 'Open Settings to update the app.', link: settings });
+  else if (update.installed) out.push({ id: 'update', tone: 'warning', icon: 'download', title: `Version ${update.installed} is installed`, detail: 'It starts the next time the app is opened.', link: settings });
+  if (update.screens) out.push({ id: 'screens', tone: 'info', icon: 'refresh', title: 'New screens are ready', detail: `Version ${update.screens} shows at the next page change.`, link: settings });
+  return out;
+}
 
-  if (update.offered) out.push({ id: 'update', tone: 'warning', icon: 'download', title: `Version ${update.offered} is ready`, detail: 'Open Settings to update the app.', link: ['/settings'] });
-  else if (update.installed) out.push({ id: 'update', tone: 'warning', icon: 'download', title: `Version ${update.installed} is installed`, detail: 'It starts the next time the app is opened.', link: ['/settings'] });
-  if (update.screens) out.push({ id: 'screens', tone: 'info', icon: 'refresh', title: 'New screens are ready', detail: `Version ${update.screens} shows at the next page change.`, link: ['/settings'] });
-
-  if (macId === null) return out;
+/** One MAC's: its Data Check problems and its Google Sheets that failed or are old. */
+export function macNotices(input: NoticeInput & { macId: number }): Notice[] {
+  const out: Notice[] = [];
+  const { macId } = input;
 
   // Data Check: a table whose checks found problems, and the zones the plan and QA/QC count differently.
   for (const table of qaqcChecks(input.sheets, input.today)) {
@@ -101,4 +131,31 @@ export function notices(input: NoticeInput): Notice[] {
 /** What the bell's badge counts: everything but the `info` ones. */
 export function noticeCount(list: readonly Notice[]): number {
   return list.filter((item) => item.tone !== 'info').length;
+}
+
+/** How much a notice matters, as the Notifications page says it. */
+export type Importance = 'high' | 'medium' | 'low';
+
+export interface ImportanceLevel {
+  key: Importance;
+  label: string;
+  /** What it means: the importance badge's tooltip. */
+  about: string;
+}
+
+/** A failure (a Google read) is High, what needs a look (an update, the Data Check, an old read) Medium, news (new screens) Low. */
+export const IMPORTANCE: Readonly<Record<Notice['tone'], ImportanceLevel>> = {
+  danger: { key: 'high', label: 'High', about: 'Something failed: see to it first' },
+  warning: { key: 'medium', label: 'Medium', about: 'Needs a look' },
+  info: { key: 'low', label: 'Low', about: 'For your information; not counted on the bell' },
+};
+
+/** The levels, the most important first. */
+export const IMPORTANCE_LEVELS: readonly ImportanceLevel[] = [IMPORTANCE.danger, IMPORTANCE.warning, IMPORTANCE.info];
+
+const RANK: Record<Importance, number> = { high: 0, medium: 1, low: 2 };
+
+/** The list, the most important first (in the order told within a level). */
+export function byImportance(list: readonly Notice[]): Notice[] {
+  return [...list].sort((a, b) => RANK[IMPORTANCE[a.tone].key] - RANK[IMPORTANCE[b.tone].key]);
 }

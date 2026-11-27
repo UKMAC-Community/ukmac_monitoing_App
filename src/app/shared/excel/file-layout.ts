@@ -179,18 +179,73 @@ export function ownName(name: string) {
   return at < 0 ? name : name.slice(at + PATH_SEPARATOR.length);
 }
 
-/** A cell's value as the text it shows (a date as its day, a formula as its result). */
-export function plainText(value: ExcelJS.CellValue, date1904 = false): { text: string; date: boolean } {
+/**
+ * The number a sheet keeps under a date (exceljs gives a date cell as that day, UTC; the number is the days since the sheet's
+ * day 0, a time of day its fraction): what a quantity shown as a date by mistake (5 as 1900-01-04) really is.
+ */
+export function dateNumber(value: Date, date1904 = false): number | null {
+  const time = value.getTime();
+  if (!Number.isFinite(time)) return null;
+  // To the millisecond a date is kept by, so 0.35 comes back as 0.35.
+  return Number((time / 86_400_000 + 25_569 - (date1904 ? 1462 : 0)).toFixed(7));
+}
+
+/**
+ * Google writes a formula Excel has no function for as `IFERROR(__xludf.DUMMYFUNCTION("""<its formula>"""),<what it worked out>)`.
+ * exceljs loses what it worked out where the cell shows dates but holds text (the Fertilizer tab's planned_date: "2026-08-01"
+ * in a yyyy-mm-dd cell comes back as an Invalid Date), and a result of 0 (days_late on time). The formula still says it:
+ * that value, or undefined when the formula isn't one of these, or its value can't be read.
+ */
+export function googleCachedValue(formula: string | undefined): string | number | boolean | undefined {
+  const head = 'IFERROR(__xludf.DUMMYFUNCTION(';
+  if (!formula?.startsWith(head) || !formula.endsWith(')')) return undefined;
+  // Past DUMMYFUNCTION's one argument, a quoted text ("" inside it is a quote).
+  let at = head.length;
+  if (formula[at] !== '"') return undefined;
+  at += 1;
+  while (at < formula.length) {
+    if (formula[at] === '"') {
+      if (formula[at + 1] === '"') at += 2;
+      else break;
+    } else at += 1;
+  }
+  if (!formula.startsWith('"),', at)) return undefined;
+  const cached = formula.slice(at + 3, -1).trim();
+  if (cached.startsWith('"') && cached.endsWith('"') && cached.length >= 2) return cached.slice(1, -1).replace(/""/g, '"');
+  if (/^(TRUE|FALSE)$/i.test(cached)) return cached.toUpperCase() === 'TRUE';
+  const number = Number(cached);
+  return cached !== '' && Number.isFinite(number) ? number : undefined;
+}
+
+/** A formula cell's result, or (where exceljs lost it) what Google's formula says it worked out: none when neither has one. */
+export function formulaResult(value: object): ExcelJS.CellValue | undefined {
+  const result = (value as { result?: ExcelJS.CellValue }).result;
+  const lost = result === undefined || result === null || (result instanceof Date && !Number.isFinite(result.getTime()));
+  if (!lost) return result;
+  const cached = googleCachedValue((value as { formula?: string }).formula);
+  return cached !== undefined ? cached : undefined;
+}
+
+/**
+ * A cell's value as the text it shows (a date as its day, a formula as its result); for a date, also the number the sheet
+ * keeps under it (`number`), for a column of numbers to read.
+ */
+export function plainText(value: ExcelJS.CellValue, date1904 = false): { text: string; date: boolean; number?: number } {
   if (value === null || value === undefined) return { text: '', date: false };
-  if (value instanceof Date) return { text: Number.isFinite(value.getTime()) ? value.toISOString().slice(0, 10) : '', date: true };
+  if (value instanceof Date) {
+    const number = dateNumber(value, date1904);
+    return number === null ? { text: '', date: true } : { text: value.toISOString().slice(0, 10), date: true, number };
+  }
   if (typeof value === 'number') return { text: String(Number(value.toPrecision(15))), date: false };
   if (typeof value === 'boolean') return { text: value ? 'Yes' : 'No', date: false };
   if (typeof value === 'string') return { text: value.trim(), date: false };
   if (typeof value === 'object') {
     if ('richText' in value) return { text: value.richText.map((part) => part.text).join('').trim(), date: false };
     if ('error' in value) return { text: '', date: false };
-    if ('result' in value) return plainText((value as { result?: ExcelJS.CellValue }).result ?? null, date1904);
+    if ('formula' in value || 'result' in value) return plainText(formulaResult(value) ?? null, date1904);
     if ('text' in value) return { text: String((value as { text: unknown }).text ?? '').trim(), date: false };
+    // A formula that works out to nothing ("" for a round not given yet) is kept with no result: an empty cell.
+    if ('formula' in value || 'sharedFormula' in value) return { text: '', date: false };
   }
   return { text: String(value), date: false };
 }

@@ -133,10 +133,6 @@ interface Cell {
       @if (built().skipped.length) {
         <p class="foot">Left empty — the table has no column for what these read: {{ built().skipped.join(', ') }}.</p>
       }
-      <p class="foot">
-        A baseline compares a plot with the average of its nursery batch's records (the batch from Plant Progress). The sheet keeps each plant's own reading, so a plant average here is the average of the
-        plants, the yield a plant the sum of the harvest rounds, and the pest and disease totals the sum of the weeks.
-      </p>
     </section>
   `,
   styles: `
@@ -160,6 +156,8 @@ interface Cell {
     .data-table th.is-folded { min-width: 130px; }
     .data-table .edge { border-left: var(--hairline) solid var(--border); }
     .more { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 20px 4px; }
+    /* The card's last line (no note under it): the room the note gave under it. */
+    .more:last-child { padding-bottom: 14px; }
     .more-note { font-size: 0.8125rem; color: var(--text-muted); }
     .scroller { background: transparent; overflow-x: auto; }
     .data-table { width: max-content; min-width: 100%; }

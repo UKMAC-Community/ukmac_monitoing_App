@@ -14,7 +14,7 @@ import { WorkbookStore } from '@core/workbook-store';
 import { loadImportBook, readImportFrom, type ImportPreview } from '@shared/excel/excel-template';
 import type { ExcelJS } from '@shared/excel/exceljs';
 import { plainLayout, type FileLayout } from '@shared/excel/file-layout';
-import { carriedMapping, defaultTab, linkChanged, linkHeaderMap, linkLayout } from '@core/google/connect-plan';
+import { carriedMapping, defaultTab, linkChanged, linkHeaderMap, linkLayout, looseName } from '@core/google/connect-plan';
 import { mappingFromLink } from '@core/google/sheet-sync';
 import { columnLabel, isEntryColumn } from '@shared/sheet/columns';
 
@@ -69,7 +69,7 @@ interface Outcome {
             <div class="alert-box info">
               <app-icon name="info" />
               <div class="grow"><strong>Google sign-in isn't set up yet.</strong> It needs a Client ID from your Google Cloud project, once. The steps are in Settings.</div>
-              <a class="btn btn-secondary btn-sm" routerLink="/settings">Open Settings</a>
+              <a class="btn btn-secondary btn-sm" [routerLink]="['/mac', mac.macId, 'settings']">Open Settings</a>
             </div>
           } @else if (!google.signedIn()) {
             <div class="center">
@@ -684,6 +684,10 @@ export class GoogleConnectPage {
     const zones = table.templateKey === 'zones';
     if (tab) {
       if (zones) return { kind: 'warn', icon: 'alert', tip: 'This table’s rows and the map’s plot outlines will be replaced by what is in this tab.' };
+      // The same tab in another sheet (the farm's real one after a test copy): the move asked for, nothing to warn of.
+      if (link && link.spreadsheetId !== opened?.file.id && looseName(link.tabTitle) === looseName(tab)) {
+        return { kind: 'muted', icon: 'arrow-right', tip: `Moves here from “${link.spreadsheetTitle} › ${link.tabTitle}”` };
+      }
       if (link && (link.spreadsheetId !== opened?.file.id || link.tabTitle !== tab)) return { kind: 'warn', icon: 'alert', tip: `This table is linked to “${link.spreadsheetTitle} › ${link.tabTitle}” now; it will move to this tab instead.` };
       if (link) return { kind: 'ok', icon: 'cloud-check', tip: 'Connected now' };
       return { kind: 'none', icon: null, tip: '' };

@@ -264,7 +264,7 @@ export interface GoogleLinkInput {
 
 /** How a KPI reduces its column, as Power BI's card does. `list`: a summary table's own — the distinct values, written out (A-01, A-02…). */
 export type KpiAggregate = 'count' | 'count_values' | 'distinct' | 'sum' | 'average' | 'min' | 'max' | 'list';
-export type KpiVisual = 'card' | 'column' | 'stacked' | 'bar' | 'line' | 'area' | 'waterfall' | 'pie' | 'donut' | 'treemap' | 'funnel' | 'radar' | 'gauge' | 'lollipop' | 'dot' | 'pareto' | 'polar';
+export type KpiVisual = 'card' | 'column' | 'stacked' | 'bar' | 'line' | 'area' | 'waterfall' | 'pie' | 'pie3d' | 'donut' | 'treemap' | 'funnel' | 'radar' | 'gauge' | 'lollipop' | 'dot' | 'pareto' | 'polar';
 /**
  * A chart's or summary's groups: the group column's values, or its dates' months or years; `zone`: a plot column's
  * plots by the zone number each has in the table they come from (Zones), for a table with no Zone number column of its own.
@@ -300,6 +300,8 @@ export interface Kpi {
   totalLine?: boolean;
   /** The chart groups by zone number: each column or bar takes its zone's colour, as the Zone Map paints it. */
   zoneColours?: boolean;
+  /** A pie, donut or 3D pie writes each slice's name and share in the slice, not on fine lines out to its sides (Format → Labels → Inside). */
+  labelsInside?: boolean;
   /** A card's sum also adds these columns (their keys): the plants used = planted + replanted. */
   plus?: string[];
   /** A card worked out over the groups, not the rows: the average / smallest / largest total of a group (a day), the empty groups left out. */
