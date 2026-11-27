@@ -58,7 +58,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDcwM0I3OTgxNjYwQjE4NUIKUldSYkdBdG1nWGs3Y0sxdUg5Rkl3aWo4OG9DRzlHQVlnOFc3ZWFqRUh3WE92RWY5TmZkcTFMTWgK",
       "endpoints": [
-        "https://github.com/UKMAC-Community/ukmac_monitoing_App/releases/latest/download/latest.json"
+        "https://github.com/UKMAC-Community/ukmac-monitoing-releases/releases/latest/download/latest.json"
       ],
       "windows": {
         "installMode": "passive"

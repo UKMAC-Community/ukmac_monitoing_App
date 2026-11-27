@@ -32,7 +32,7 @@ pub const NATIVE: &str = env!("UKMAC_NATIVE_FINGERPRINT");
 /// The version of this app (the screens inside it).
 pub const BINARY: &str = env!("CARGO_PKG_VERSION");
 
-const MANIFEST_URL: &str = "https://github.com/UKMAC-Community/ukmac_monitoing_App/releases/latest/download/ui-latest.json";
+const MANIFEST_URL: &str = "https://github.com/UKMAC-Community/ukmac-monitoring-releases/releases/latest/download/ui-latest.json";
 /// The seconds new screens have to say they started.
 const BOOT_SECONDS: u64 = 12;
 /// How many times the app may be opened on a package that never said it started.
