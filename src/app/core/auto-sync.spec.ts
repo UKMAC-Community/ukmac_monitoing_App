@@ -4,7 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { makeSheet } from '@shared/testing/test-helpers';
 import { Api } from './api';
 import { AutoSync } from './auto-sync';
-import { Google, type SyncOutcome } from './google/google';
+import { Google, isOffline, type SyncOutcome } from './google/google';
 import type { Column, GoogleLink } from './models';
 import { WorkbookStore } from './workbook-store';
 
@@ -28,14 +28,22 @@ describe('AutoSync: tables follow their Google Sheet', () => {
   let read: number[][];
   let links: ReturnType<typeof signal<GoogleLink[]>>;
   let signedIn: ReturnType<typeof signal<boolean>>;
+  let failures: ReturnType<typeof signal<ReadonlyMap<number, string>>>;
+  /** How a read of each table ends (a table not named here is read). */
+  let outcomes: Record<number, Error>;
   let sync: AutoSync;
   const fileInfo = vi.fn();
+  const reached = vi.fn();
+  const NO_INTERNET = "Can't reach Google. Check the internet connection.";
 
   beforeEach(() => {
     changed = {};
     read = [];
+    outcomes = {};
     links = signal<GoogleLink[]>([]);
     signedIn = signal(true);
+    failures = signal<ReadonlyMap<number, string>>(new Map());
+    reached.mockReset();
     fileInfo.mockReset();
     fileInfo.mockImplementation(async (id: string) => ({ id, name: 'Farm', mimeType: '', owner: null, modifiedTime: changed[id] ?? null }));
     const outcome = (rows: number, added: string[] = []): SyncOutcome => ({ rows, added, problems: 0, truncated: false });
@@ -47,10 +55,12 @@ describe('AutoSync: tables follow their Google Sheet', () => {
           useValue: {
             signedIn,
             links,
+            failures,
+            reached,
             syncing: signal(new Set<number>()),
             syncMany: async (ids: number[]) => {
               read.push(ids);
-              return new Map(ids.map((id) => [id, outcome(13)]));
+              return new Map(ids.map((id) => [id, outcomes[id] ?? outcome(13)]));
             },
           },
         },
@@ -116,6 +126,52 @@ describe('AutoSync: tables follow their Google Sheet', () => {
     expect(await sync.check()).toBe(0);
     expect(await sync.check()).toBe(1);
   });
+
+  it('reads again at the next turn a table whose download the internet cut off, though the sheet has not changed', async () => {
+    links.set([link(1, 'a', '2026-11-10 10:00:00')]);
+    changed['a'] = '2026-11-10T10:05:00.000Z';
+    outcomes[1] = new Error(NO_INTERNET);
+    expect(await sync.check()).toBe(0);
+    delete outcomes[1];
+    expect(await sync.check()).toBe(1);
+    expect(read).toEqual([[1], [1]]);
+  });
+
+  it('does not read again a table that failed for another reason until its sheet changes', async () => {
+    links.set([link(1, 'a', '2026-11-10 10:00:00')]);
+    changed['a'] = '2026-11-10T10:05:00.000Z';
+    outcomes[1] = new Error("The tab “Tab” isn't in the Google Sheet any more.");
+    await sync.check();
+    await sync.check();
+    expect(read).toEqual([[1]]);
+  });
+
+  it('once Drive answers again, reads a table a Sync pressed without internet failed on, though its sheet has not changed', async () => {
+    links.set([link(1, 'a', '2026-11-10 10:00:00'), link(2, 'a', '2026-11-10 10:00:00')]);
+    changed['a'] = '2026-11-10T09:00:00.000Z';
+    failures.set(new Map([[1, NO_INTERNET]]));
+    fileInfo.mockRejectedValueOnce(new Error(NO_INTERNET));
+    expect(await sync.check()).toBe(0); // still no internet: nothing read
+    expect(reached).toHaveBeenLastCalledWith(expect.objectContaining({ message: NO_INTERNET }));
+    expect(await sync.check()).toBe(1);
+    expect(reached).toHaveBeenLastCalledWith();
+    expect(read).toEqual([[1]]);
+  });
+});
+
+describe('isOffline: no internet, not a no from Google', () => {
+  it('knows the backend’s words for Google out of reach', () => {
+    expect(isOffline("Can't reach Google. Check the internet connection.")).toBe(true);
+    expect(isOffline(new Error("Google didn't answer in time. Check the internet connection and try again."))).toBe(true);
+    expect(isOffline('Couldn’t talk to Google: error decoding response body')).toBe(true);
+  });
+
+  it('does not take a refusal, a missing tab or an ended sign-in for it', () => {
+    expect(isOffline('Google says this file is not there, or this account cannot open it.')).toBe(false);
+    expect(isOffline("The tab “Pruning” isn't in the Google Sheet any more.")).toBe(false);
+    expect(isOffline('Your Google sign-in has ended. Sign in again.')).toBe(false);
+    expect(isOffline(undefined)).toBe(false);
+  });
 });
 
 describe('AutoSync after an update', () => {
@@ -154,6 +210,8 @@ describe('AutoSync after an update', () => {
           useValue: {
             signedIn: signal(true),
             links,
+            failures: signal(new Map()),
+            reached: () => undefined,
             syncing: signal(new Set<number>()),
             open: async (id: string) => ({ file: { id, name: 'Farm' }, tabs }),
             refreshLinks: async () => undefined,

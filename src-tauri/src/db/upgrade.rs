@@ -22,7 +22,7 @@
 //!
 //! The steps taken are kept in `settings` (`STEP_KEY`): each runs once, so a column the person deletes afterwards stays deleted.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::{Map, Value};
@@ -95,6 +95,10 @@ const STEPS: &[Step] = &[
         ordered: &[],
         left_out: &[("fertigation", "zone"), ("pesticides", "zone")],
     },
+    // 9: Zone Measurement's Zone and Zone number are picked from the Zones table (links to its Zone and Zone number), no longer
+    // worked out from the plot by formula, and answer to the farm sheet's "Zone name" and "Zone #": the tab's headers its link left
+    // out while those were formulas fill them now.
+    Step { tables: &["zone-measurement"], drop: &[], ordered: &[], left_out: &[] },
 ];
 
 pub fn run(conn: &mut Connection) -> rusqlite::Result<()> {
@@ -399,6 +403,8 @@ fn upgrade_table(tx: &Transaction, sheet_id: i64, template_key: &str, in_order: 
     let mut map_changed = false;
     // The template's columns this update gave the table (added, or one of its own made the template's).
     let mut given: HashSet<String> = HashSet::new();
+    // Of those, the ones that were formulas until now: no header could fill them, so the tab's headers for them were left out.
+    let mut were_formulas: HashSet<String> = HashSet::new();
     // One of the table's own columns was made the template's: it stands where Sync had put it, not where the template has it.
     let mut made_from_own = false;
     let is_template = |column: &Column| template.iter().any(|item| same_column(column, item));
@@ -425,9 +431,14 @@ fn upgrade_table(tx: &Transaction, sheet_id: i64, template_key: &str, in_order: 
                 }
                 // Its type, as the template has it (Sync made Applicable text, its TRUE / FALSE now a yes / no).
                 if columns[at].col_type != item.col_type {
+                    if columns[at].col_type == "formula" {
+                        given.insert(columns[at].key.clone());
+                        were_formulas.insert(columns[at].key.clone());
+                    }
                     columns[at].col_type = item.col_type.clone();
                     columns[at].source = item.source.clone();
                     columns[at].options = item.options.clone();
+                    columns[at].formula = item.formula.clone();
                     let key = columns[at].key.clone();
                     for (_, data, changed_row) in rows.iter_mut() {
                         if let Some(value) = data.get(&key).cloned() {
@@ -538,10 +549,28 @@ fn upgrade_table(tx: &Transaction, sheet_id: i64, template_key: &str, in_order: 
                 }
             }
         }
+        // A header under the tab's group names ("Planting plan … › Zone #") answers by its own name, the last part, as the app's
+        // matcher reads it: only for a column that was a formula until now, and only when no other header of the tab has that name.
+        let own_name = |header: &str| normalize(header).rsplit(" › ").next().unwrap_or("").to_string();
+        let by_own_name: HashMap<String, Column> = header_map
+            .iter()
+            .filter(|(_, key)| key.as_str().unwrap_or("").is_empty())
+            .filter_map(|(header, _)| {
+                let name = own_name(header);
+                if header_map.keys().filter(|other| own_name(other) == name).count() != 1 {
+                    return None;
+                }
+                let found: Vec<&Column> =
+                    columns.iter().filter(|column| were_formulas.contains(&column.key) && names_of(column).contains(&name)).collect();
+                (found.len() == 1).then(|| (header.clone(), found[0].clone()))
+            })
+            .collect();
         let headers: Vec<String> = header_map.keys().cloned().collect();
         for header in headers {
-            let Some(target) = answering(&header) else { continue };
             let current = header_map.get(&header).and_then(Value::as_str).unwrap_or("").to_string();
+            let Some(target) = answering(&header).or_else(|| if current.is_empty() { by_own_name.get(&header).cloned() } else { None }) else {
+                continue;
+            };
             if current == target.key {
                 continue;
             }
@@ -1110,6 +1139,47 @@ mod tests {
         assert_eq!(setting(&conn, STEP_KEY).as_deref(), Some(&*STEPS.len().to_string()));
     }
 
+    /// The Zone Measurement table and its link as a real database has them (2026-11-27): Zone and Zone number worked out by formula,
+    /// so the farm tab's "Zone name" and "Zone #" (under its title row) were left out.
+    #[test]
+    fn zone_measurement_zone_and_zone_number_become_links_to_zones_and_take_the_tab_s_columns() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        db::migrate_for_tests(&mut conn);
+        conn.execute("INSERT INTO macs (mac_uuid, mac_name, mac_code) VALUES ('u', 'Pursat', 'MAC-001')", []).unwrap();
+        let columns: Value = serde_json::from_str(r#"[{"key": "c18", "name": "ID", "type": "number", "required": false, "aliases": ["Id", "No", "No."], "auto": true}, {"key": "c1", "name": "Zone plot", "type": "link", "source": "'Zones'[Plot]", "required": true}, {"key": "c10", "name": "Zone", "type": "formula", "formula": "=IF([Zone plot]=\"\",\"\",LOOKUP('Zones'[Zone],'Zones'[Plot],[Zone plot],\"\"))", "required": false}, {"key": "c11", "name": "Zone number", "type": "formula", "formula": "=IF([Zone plot]=\"\",\"\",LOOKUP('Zones'[Zone number],'Zones'[Plot],[Zone plot],\"\"))", "required": false}, {"key": "c12", "name": "Area in plan", "type": "number", "unit": "m²", "required": false, "min": 0.0}, {"key": "c13", "name": "Actual width", "type": "number", "unit": "m", "required": false, "aliases": ["Width", "Width (m)"], "min": 0.0}, {"key": "c14", "name": "Actual length", "type": "number", "unit": "m", "required": false, "aliases": ["Length", "Length (m)"], "min": 0.0}, {"key": "c15", "name": "Actual area", "type": "formula", "unit": "m²", "formula": "=IF(OR([Actual width]=\"\",[Actual length]=\"\"),\"\",ROUND([Actual width]*[Actual length],2))", "required": false, "aliases": ["Area", "Area (m²)"]}, {"key": "c16", "name": "Measure error", "type": "formula", "unit": "m²", "formula": "=IF(OR([Actual width]=\"\",[Actual length]=\"\",[Area in plan]=\"\"),\"\",ROUND([Actual width]*[Actual length]-[Area in plan],2))", "required": false}, {"key": "c17", "name": "Error %", "type": "formula", "formula": "=IF(OR([Actual width]=\"\",[Actual length]=\"\",[Area in plan]=\"\",[Area in plan]=0),\"\",ROUND((ROUND([Actual width]*[Actual length],2)-[Area in plan])/[Area in plan]*100,2))", "required": false}, {"key": "c9", "name": "Note", "type": "text", "required": false}]"#).unwrap();
+        add_table(&conn, 2, "Zone Measurement", "zone-measurement", columns, 19);
+        let before: Map<String, Value> = serde_json::from_str(r#"{"planting plan for mali and daineang chilli in damnak trayoeng, pursat › # of each plot": "", "planting plan for mali and daineang chilli in damnak trayoeng, pursat › actual planting plot #": "", "planting plan for mali and daineang chilli in damnak trayoeng, pursat › actual planting plot # › zone_plot": "c1", "planting plan for mali and daineang chilli in damnak trayoeng, pursat › no": "", "planting plan for mali and daineang chilli in damnak trayoeng, pursat › plot #": "", "planting plan for mali and daineang chilli in damnak trayoeng, pursat › total area (m2) › actual › area (m2)": "", "planting plan for mali and daineang chilli in damnak trayoeng, pursat › total area (m2) › actual › length(m)": "c14", "planting plan for mali and daineang chilli in damnak trayoeng, pursat › total area (m2) › actual › width (m)": "c13", "planting plan for mali and daineang chilli in damnak trayoeng, pursat › total area (m2) › in plan › area (m2)": "c12", "planting plan for mali and daineang chilli in damnak trayoeng, pursat › total area (m2) › measuremnet error": "", "planting plan for mali and daineang chilli in damnak trayoeng, pursat › total area (m2) › measuremnet error › actual area(ha)": "", "planting plan for mali and daineang chilli in damnak trayoeng, pursat › total area (m2) › measuremnet error › est plant grow": "", "planting plan for mali and daineang chilli in damnak trayoeng, pursat › total area (m2) › measuremnet error › number plants planted": "", "planting plan for mali and daineang chilli in damnak trayoeng, pursat › total area (m2) › measuremnet error › status": "", "planting plan for mali and daineang chilli in damnak trayoeng, pursat › total area (m2) › measuremnet error › ចំនួនរង": "", "planting plan for mali and daineang chilli in damnak trayoeng, pursat › total area (m2) › measuremnet error › ចំនួនរន្ធ": "", "planting plan for mali and daineang chilli in damnak trayoeng, pursat › total area (m2) › measuremnet error › ចំនួនរន្ធ / រង": "", "planting plan for mali and daineang chilli in damnak trayoeng, pursat › zone #": "", "planting plan for mali and daineang chilli in damnak trayoeng, pursat › zone name": ""}"#).unwrap();
+        add_link(&conn, 2, "Zone Measurement", Value::Object(before.clone()));
+        add_rows(&conn, 2, &[serde_json::json!({ "c1": "A61", "c12": "120" })]);
+        conn.execute("INSERT INTO settings (key, value) VALUES (?1, '8')", [STEP_KEY]).unwrap();
+
+        run(&mut conn).unwrap();
+
+        let after = columns_of(&conn, 2);
+        let by = |name: &str| after.iter().find(|column| column.name == name).unwrap().clone();
+        // Same keys and places, now picked from Zones, with no formula left behind.
+        assert_eq!((by("Zone").key.as_str(), by("Zone").col_type.as_str(), by("Zone").source.as_deref()), ("c10", "link", Some("'Zones'[Zone]")));
+        assert_eq!(
+            (by("Zone number").key.as_str(), by("Zone number").col_type.as_str(), by("Zone number").source.as_deref()),
+            ("c11", "link", Some("'Zones'[Zone number]"))
+        );
+        assert!(by("Zone").formula.is_none() && by("Zone number").formula.is_none());
+        assert_eq!(names(&conn, 2)[..4], ["ID", "Zone plot", "Zone", "Zone number"]);
+        // The tab's zone name and zone # fill them; every other header stays where it was.
+        let map = header_map(&conn, 2);
+        let title = "planting plan for mali and daineang chilli in damnak trayoeng, pursat";
+        assert_eq!(map[&format!("{title} › zone name")].as_str(), Some("c10"));
+        assert_eq!(map[&format!("{title} › zone #")].as_str(), Some("c11"));
+        for (header, key) in &before {
+            if !header.ends_with("› zone name") && !header.ends_with("› zone #") {
+                assert_eq!(&map[header], key, "{header}");
+            }
+        }
+        // Nothing typed is lost.
+        assert_eq!(cells(&conn, 2)[0]["c12"].as_str(), Some("120"));
+        assert_eq!(setting(&conn, STEP_KEY).as_deref(), Some(&*STEPS.len().to_string()));
+    }
+
     /// A step tried on a copy of a real database before it ships (never the one the app has open): what each table of the
     /// templates named in `UKMAC_TABLES` has after it. `UKMAC_DB=copy.db UKMAC_TABLES=fertigation cargo test a_copy -- --ignored --nocapture`
     #[test]
@@ -1229,9 +1299,10 @@ mod tests {
         // A tab that still has the header doesn't bring the column back; what the link matched stays.
         assert_eq!(header_map(&conn, 10)["main file link:"], "");
         assert_eq!(header_map(&conn, 10)["zone plot"], "c2");
-        // Nothing to read again, and another table's column of that name is its own business.
+        // Nothing to read again, and another table's column of that name is its own business (Zone Measurement keeps it beside
+        // the columns its own step gives it).
         assert_eq!(setting(&conn, RESYNC_KEY), None);
-        assert_eq!(names(&conn, 11), ["Main file link:"]);
+        assert!(names(&conn, 11).contains(&"Main file link:".to_string()));
     }
 
     #[test]

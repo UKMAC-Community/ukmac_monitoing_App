@@ -1,0 +1,914 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UKMAC Database Map</title>
+<style>
+:root {
+  /* Layout: two relationship maps stacked on the left, one inspector on the right (a drawer under 1400px).
+     Look: the app's Soft theme. Grey canvas, lighter panels, black ink, lime for the good number. */
+  --bg: #e3e5e9;
+  --surface: #eff0f3;
+  --panel: #f8f9fa;
+  --text: #16171b;
+  --muted: #6d7078;
+  --line: rgba(24, 28, 44, 0.1);
+  --line-strong: rgba(24, 28, 44, 0.2);
+  --fill: rgba(24, 28, 44, 0.07);
+  --edge: #868a94;
+  --lime: #d8f35a;
+  --lime-ink: #2c3a05;
+  --good: #1f7a35;
+  --warn: #a34a00;
+  --bad: #d70015;
+  --shadow-xs: 0 1px 2px rgba(24, 28, 44, 0.08);
+  --shadow: 0 1px 2px rgba(24, 28, 44, 0.05), 0 10px 28px rgba(24, 28, 44, 0.07);
+  --shadow-lg: 0 18px 48px rgba(24, 28, 44, 0.2), 0 2px 6px rgba(24, 28, 44, 0.08);
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, "Segoe UI", sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #121316;
+    --surface: #1a1b1f;
+    --panel: #23242a;
+    --text: #f1f2f4;
+    --muted: #9da1aa;
+    --line: rgba(255, 255, 255, 0.1);
+    --line-strong: rgba(255, 255, 255, 0.22);
+    --fill: rgba(255, 255, 255, 0.08);
+    --edge: #7b7f89;
+    --good: #30d158;
+    --warn: #ff9f0a;
+    --bad: #ff453a;
+    --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 10px 28px rgba(0, 0, 0, 0.3);
+    --shadow-lg: 0 18px 48px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.4);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #121316;
+  --surface: #1a1b1f;
+  --panel: #23242a;
+  --text: #f1f2f4;
+  --muted: #9da1aa;
+  --line: rgba(255, 255, 255, 0.1);
+  --line-strong: rgba(255, 255, 255, 0.22);
+  --fill: rgba(255, 255, 255, 0.08);
+  --edge: #7b7f89;
+  --good: #30d158;
+  --warn: #ff9f0a;
+  --bad: #ff453a;
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 10px 28px rgba(0, 0, 0, 0.3);
+  --shadow-lg: 0 18px 48px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+
+* { box-sizing: border-box; }
+html { background: var(--bg); }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
+code, pre { font-family: var(--mono); }
+code { font-size: 0.92em; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.page { max-width: 1720px; margin: 0 auto; padding: 28px 24px 72px; }
+
+.top { display: flex; flex-wrap: wrap; gap: 12px 32px; align-items: flex-end; justify-content: space-between; }
+.eyebrow { font-size: 11px; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+h1 { font-size: 28px; line-height: 1.15; letter-spacing: -0.02em; margin: 2px 0 8px; text-wrap: balance; }
+.lede { max-width: 66ch; color: var(--muted); margin: 0; }
+.lede code { color: var(--text); }
+.snapshot { font: 12px/1.6 var(--mono); color: var(--muted); text-align: right; margin: 0; }
+
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 22px 0 24px; padding: 0; list-style: none; }
+.stat { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; }
+.stat b { display: block; font-size: 22px; line-height: 1.2; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.stat span { color: var(--muted); font-size: 12px; }
+
+.work { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; align-items: start; }
+.maps { display: grid; gap: 24px; min-width: 0; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 22px; box-shadow: var(--shadow); }
+.block { padding: 20px 20px 20px; min-width: 0; }
+h2 { font-size: 18px; margin: 0 0 4px; letter-spacing: -0.01em; text-wrap: balance; }
+.block > p { color: var(--muted); max-width: 72ch; margin: 0 0 14px; }
+.block > p code { color: var(--text); }
+
+/* What a delete removes */
+.sim { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 0 0 10px; }
+.sim-label { font-size: 12px; color: var(--muted); }
+.seg { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 3px; background: var(--fill); border-radius: 12px; }
+.seg button { font: 500 12.5px var(--font); color: var(--text); background: transparent; border: 0; border-radius: 9px; padding: 5px 10px; cursor: pointer; }
+.seg button:hover { background: var(--fill); }
+.seg button[aria-pressed="true"] { background: var(--text); color: var(--bg); }
+.seg button:focus-visible, .go:focus-visible, select:focus-visible, input:focus-visible, .close:focus-visible, summary:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.sim-say { margin: 0 0 12px; font-size: 13px; min-height: 2.9em; max-width: 86ch; color: var(--text); }
+.sim-say.idle { color: var(--muted); }
+
+/* The maps */
+.scroller { overflow-x: auto; border-radius: 16px; background: var(--bg); border: 1px solid var(--line); }
+.canvas { position: relative; }
+.canvas svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
+.e path, .e circle { stroke: var(--edge); stroke-width: 1.5; fill: none; stroke-linecap: round; }
+.e circle { fill: var(--bg); }
+.e .head { fill: var(--edge); stroke: none; }
+.e.soft .ln { stroke-dasharray: 4 4; }
+.canvas text { fill: var(--muted); font: 10.5px var(--font); }
+.canvas .grp { fill: var(--fill); stroke: var(--line); }
+.canvas text.grp-l { fill: var(--text); font-weight: 600; font-size: 11.5px; }
+.canvas.focus > svg .e { opacity: 0.13; }
+.canvas.focus > svg .e.rel { opacity: 1; }
+.canvas.focus > svg .e.rel path, .canvas.focus > svg .e.rel circle { stroke: var(--text); stroke-width: 2; }
+.canvas.focus > svg .e.rel .head { fill: var(--text); }
+.canvas.focus .card:not(.rel) { opacity: 0.38; }
+
+.card { position: absolute; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: var(--shadow-xs); overflow: hidden; cursor: pointer; transition: opacity 0.15s, box-shadow 0.15s; }
+.card:hover { box-shadow: var(--shadow); }
+.card:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.card.sel { border-color: var(--text); box-shadow: 0 0 0 1px var(--text), var(--shadow); }
+.card.empty { border-style: dashed; }
+.hd { height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--line); }
+.hd .nm { flex: 1; min-width: 0; font-weight: 650; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.storage .hd .nm { font-family: var(--mono); font-weight: 600; }
+.hd .ct { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rw { height: 24px; display: flex; align-items: center; gap: 6px; padding: 0 12px; font-size: 12px; }
+.rw .kb { width: 40px; flex: none; display: flex; gap: 2px; }
+.rw .kb i { font: 700 9px/14px var(--font); font-style: normal; width: 19px; text-align: center; border-radius: 4px; letter-spacing: 0.02em; }
+.kb .pk { background: var(--text); color: var(--bg); }
+.kb .fk { box-shadow: inset 0 0 0 1px var(--text); }
+.kb .uq { box-shadow: inset 0 0 0 1px var(--edge); color: var(--muted); }
+.rw .cn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.storage .rw .cn { font: 11.5px var(--mono); }
+.rw .cn.nul { color: var(--muted); }
+.rw .cn sup { font: 9px var(--font); color: var(--muted); margin-left: 3px; }
+.rw .ty { flex: none; color: var(--muted); font: 11px var(--mono); }
+.rw .ty.hot { background: var(--lime); color: var(--lime-ink); border-radius: 5px; padding: 0 5px; font-weight: 600; }
+.rw .mk { width: 30px; flex: none; font: 600 10px var(--font); color: var(--muted); }
+.rw .to { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 11px; white-space: nowrap; }
+.farm .rw .cn { flex: 1 0 auto; max-width: 62%; }
+/* Every other column of a farm table, under its links: a long table scrolls inside its card. */
+.farm .more { overflow-y: auto; border-top: 1px dashed var(--line); overscroll-behavior: contain; }
+.farm .more .rw .mk { font-weight: 500; }
+.farm .more .rw .to { font-size: 10.5px; }
+.ft { height: 26px; display: flex; align-items: center; padding: 0 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
+.ft span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.tag { font: 600 10.5px var(--font); border-radius: 999px; padding: 2px 7px; white-space: nowrap; }
+.tag.bad { background: var(--bad); color: var(--panel); }
+.tag.some { color: var(--bad); box-shadow: inset 0 0 0 1px var(--bad); }
+.tag.stay { color: var(--warn); box-shadow: inset 0 0 0 1px var(--warn); }
+.card.st-bad { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 9%, var(--panel)); }
+.card.st-some { border-color: var(--bad); }
+.card.st-stay { border-color: var(--warn); }
+.card.st-off { opacity: 0.45; }
+
+.legend { position: absolute; margin: 0; padding: 0; list-style: none; display: grid; gap: 7px; font-size: 11.5px; line-height: 1.35; color: var(--muted); }
+.legend li { display: grid; grid-template-columns: 46px minmax(0, 1fr); gap: 8px; align-items: center; }
+.legend svg { position: static; width: 46px; height: 14px; }
+.legend .kb { display: flex; gap: 2px; }
+.legend .kb i { font: 700 9px/14px var(--font); font-style: normal; width: 19px; text-align: center; border-radius: 4px; }
+.legend .sw { justify-self: start; font: 600 11px var(--mono); background: var(--lime); color: var(--lime-ink); border-radius: 5px; padding: 0 5px; }
+.legend .dash { justify-self: start; width: 30px; height: 14px; border: 1px dashed var(--line-strong); border-radius: 4px; background: var(--panel); }
+.legend .zone { justify-self: start; width: 30px; height: 14px; border-radius: 5px; background: var(--fill); border: 1px solid var(--line); }
+.legend b { color: var(--text); font-weight: 600; }
+
+.grew { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 14px 0 0; padding: 0; list-style: none; font-size: 12px; color: var(--muted); }
+.grew li { background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; }
+.grew li b { color: var(--text); font-weight: 600; margin-right: 4px; }
+.grew .lead { background: none; border: 0; padding: 0 4px 0 0; }
+
+/* How one farm table is stored */
+.bridge { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; margin: 0 0 16px; }
+.bcard { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; min-width: 0; }
+.bcard .bl { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 6px; }
+.bcard .bl b { color: var(--text); }
+.bcard pre { margin: 0; font-size: 11.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bcard pre mark { background: var(--lime); color: var(--lime-ink); border-radius: 3px; padding: 0 2px; }
+.bcard small { color: var(--muted); font-size: 11px; }
+
+/* Outside the tables */
+.out { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.ocard { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; min-width: 0; }
+.ocard h3 { margin-top: 0; }
+.kv { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.kv td, .kv th { text-align: left; vertical-align: top; padding: 6px 8px 6px 0; border-top: 1px solid var(--line); }
+.kv tr:first-child td, .kv tr:first-child th { border-top: 0; }
+.kv th { font-weight: 400; }
+.kv code { overflow-wrap: anywhere; }
+.kv .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; padding-right: 10px; color: var(--muted); }
+.kv .w { color: var(--muted); }
+.look { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 13px; }
+.look li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; align-items: start; }
+
+.pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.pill.ok { background: var(--lime); color: var(--lime-ink); }
+.pill.warn { background: color-mix(in srgb, var(--warn) 15%, transparent); color: var(--warn); }
+.pill.bad { background: color-mix(in srgb, var(--bad) 13%, transparent); color: var(--bad); }
+.pill.quiet { background: var(--fill); color: var(--muted); }
+
+/* The inspector */
+.insp { min-width: 0; }
+.insp-bar { position: sticky; top: 0; z-index: 2; display: flex; gap: 8px; padding: 12px 14px; background: var(--surface); border-bottom: 1px solid var(--line); border-radius: 22px 22px 0 0; }
+select, input[type="search"] { font: 13px var(--font); color: var(--text); background: var(--panel); border: 1px solid var(--line-strong); border-radius: 10px; padding: 7px 10px; min-width: 0; }
+select { flex: 1; }
+.close { display: none; font: 500 12.5px var(--font); color: var(--text); background: var(--fill); border: 0; border-radius: 10px; padding: 0 12px; cursor: pointer; }
+#insp-body { padding: 16px 16px 22px; }
+.i-title { font-size: 20px; font-weight: 650; line-height: 1.2; margin: 2px 0 6px; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.i-title.mono { font-family: var(--mono); font-size: 18px; font-weight: 600; }
+.i-about { color: var(--muted); margin: 0 0 12px; }
+.facts { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin: 0 0 4px; }
+.facts div { background: var(--panel); padding: 7px 10px; min-width: 0; }
+.facts dt { font-size: 11px; color: var(--muted); }
+.facts dd { margin: 0; font-size: 13px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+h3 { font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: 18px 0 6px; font-weight: 600; }
+.rels { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.rels li { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; font-size: 12.5px; overflow-wrap: anywhere; }
+.rels .why { display: block; color: var(--muted); font-size: 12px; }
+.go { font: inherit; color: var(--text); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 2px; }
+.go:hover { text-decoration-color: var(--text); }
+.note { font-size: 12.5px; color: var(--muted); margin: 6px 0 0; }
+.note code, .rels code { color: var(--text); }
+.shape { margin: 6px 0 0; font-size: 11px; line-height: 1.5; background: var(--fill); border-radius: 8px; padding: 6px 8px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
+
+.colhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 18px 0 6px; }
+.colhead h3 { margin: 0; }
+.colhead input { width: 170px; padding: 5px 9px; font-size: 12px; }
+.cols { list-style: none; margin: 0; padding: 0; }
+.col { display: grid; grid-template-columns: 34px minmax(0, 1fr) 70px; gap: 8px; padding: 7px 0; border-top: 1px solid var(--line); align-items: start; }
+.col.s { grid-template-columns: minmax(0, 1fr) auto; }
+.ckey { font: 11px var(--mono); color: var(--muted); padding-top: 2px; }
+.cname { font-weight: 600; font-size: 13px; overflow-wrap: anywhere; }
+.col.s .cname { font: 600 12.5px var(--mono); }
+.cmeta { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.cmeta .pill { margin-left: 2px; }
+.cf { display: block; font: 11px/1.45 var(--mono); color: var(--muted); background: var(--fill); border-radius: 8px; padding: 5px 7px; margin-top: 4px; overflow-wrap: anywhere; max-height: 6.4em; overflow-y: auto; }
+.fillm { text-align: right; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.fillm i { display: block; height: 4px; border-radius: 2px; background: var(--fill); margin: 7px 0 3px; position: relative; overflow: hidden; }
+.fillm i::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: var(--w); background: var(--text); border-radius: 2px; }
+.sty { text-align: right; font: 11px var(--mono); color: var(--muted); white-space: nowrap; }
+.sty .kb { display: inline-flex; gap: 2px; margin-left: 4px; vertical-align: middle; }
+.sty .kb i { font: 700 9px/14px var(--font); font-style: normal; padding: 0 4px; border-radius: 4px; }
+details.box { border-top: 1px solid var(--line); }
+details.box > summary { cursor: pointer; padding: 9px 0; font-weight: 600; font-size: 13px; display: flex; gap: 6px; list-style: none; border-radius: 6px; }
+details.box > summary::-webkit-details-marker { display: none; }
+details.box > summary::before { content: "+"; color: var(--muted); width: 12px; flex: none; font-family: var(--mono); }
+details.box[open] > summary::before { content: "−"; }
+details.box > summary .bn { flex: 1; min-width: 0; }
+details.box > summary .bc { color: var(--muted); font-weight: 400; font-size: 12px; font-variant-numeric: tabular-nums; }
+.grp { font-size: 12px; font-weight: 600; margin: 0; padding: 8px 0 2px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; gap: 8px; }
+.grp span { color: var(--muted); font-weight: 400; }
+.grp + .cols .col:first-child { border-top: 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 4px; }
+.chips span { font: 11px var(--mono); background: var(--fill); border-radius: 6px; padding: 1px 6px; }
+.gsum { font-size: 12px; color: var(--muted); margin: 0 0 8px; }
+.none { color: var(--muted); font-size: 13px; }
+
+@media (min-width: 1400px) {
+  .work { grid-template-columns: minmax(0, 1fr) 380px; }
+  .insp { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
+}
+@media (max-width: 1399.98px) {
+  .insp { position: fixed; top: 0; right: 0; bottom: 0; width: min(420px, 100%); z-index: 20; border-radius: 22px 0 0 22px; overflow-y: auto; box-shadow: var(--shadow-lg); transform: translateX(105%); visibility: hidden; transition: transform 0.2s, visibility 0s 0.2s; }
+  .insp.open { transform: none; visibility: visible; transition: transform 0.2s; }
+  .insp-bar { border-radius: 22px 0 0 0; }
+  .close { display: inline-flex; align-items: center; }
+}
+@media (max-width: 560px) {
+  .page { padding: 20px 16px 56px; }
+  .block { padding: 16px 14px; }
+  .snapshot { text-align: left; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card, .insp, .insp.open { transition: none; }
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <div>
+      <div class="eyebrow">UKMAC Monitoring</div>
+      <h1>Database map</h1>
+      <p class="lede">One SQLite file with 7 tables. The farm's own tables (Zones, Harvest, QA/QC Management and the rest) are rows in <code>sheets</code>, and their records are rows in <code>sheet_rows</code>. Select any table to see its columns.</p>
+    </div>
+    <p class="snapshot" id="snapshot"></p>
+  </header>
+
+  <ul class="stats" id="stats"></ul>
+
+  <div class="work">
+    <div class="maps">
+      <section class="panel block" id="storage">
+        <h2>The 7 tables in the file</h2>
+        <p>Everything below <code>macs</code> hangs off <code>sheets</code>. Foreign keys are on, so deleting a parent takes its children with it.</p>
+        <div class="sim">
+          <span class="sim-label" id="sim-label">See what a delete removes</span>
+          <div class="seg" id="sim" role="group" aria-labelledby="sim-label"></div>
+        </div>
+        <p class="sim-say idle" id="sim-say" aria-live="polite"></p>
+        <div class="scroller" id="sc-storage"><div class="canvas storage" id="cv-storage" role="group" aria-label="The 7 SQLite tables and their foreign keys"></div></div>
+        <ul class="grew" id="grew"></ul>
+      </section>
+
+      <section class="panel block" id="farm">
+        <h2 id="farm-h"></h2>
+        <p id="farm-p"></p>
+        <div class="bridge" id="bridge"></div>
+        <div class="scroller" id="sc-farm"><div class="canvas farm" id="cv-farm" role="group" aria-label="The farm tables and the columns that link them"></div></div>
+      </section>
+
+      <section class="panel block" id="outside">
+        <h2>Outside the foreign keys</h2>
+        <p>What the database keeps without a relationship, and what the app keeps beside the file.</p>
+        <div class="out" id="out"></div>
+      </section>
+    </div>
+
+    <aside class="panel insp" id="insp" aria-label="Table details">
+      <div class="insp-bar">
+        <label class="sr" for="pick">Table</label>
+        <select id="pick"></select>
+        <button class="close" id="insp-close" type="button">Close</button>
+      </div>
+      <div id="insp-body"></div>
+    </aside>
+  </div>
+</div>
+
+<script>
+const D = {"version":6,"read":"2026-11-26 00:00:00","lastWrite":"2026-11-21 02:55:32","mac":{"code":"MAC-001","crop":"chili","start":"2026-01-01"},"counts":{"macs":1,"sheets":15,"imports":421,"sheet_rows":1767,"settings":26,"google_links":10,"mac_access":1},"rowsWithImport":1767,"importModes":[{"mode":"replace","c":417},{"mode":"append","c":4}],"layouts":5,"dashboards":0,"sheetTitle":"Test staging_analytics","settings":[{"pat":"row-id:<sheet_id>","n":17},{"pat":"sheet.<sheet_id>.lastGoogleSource","n":6},{"pat":"ids.renumbered","n":1},{"pat":"sheet.kpiPanel","n":1},{"pat":"template.step","n":1}],"keyDocs":[{"pat":"row-id:<sheet_id>","what":"The last automatic ID given in that table. Never used twice, even after deletes.","n":17},{"pat":"sheet.<sheet_id>.lastGoogleSource","what":"The Google Sheet and tab last linked, to offer again.","n":6},{"pat":"sheet.kpiPanel","what":"Whether the dashboard strip is shown or folded away.","n":1},{"pat":"template.step","what":"How many template upgrade steps this database has taken (db/upgrade.rs).","n":1},{"pat":"ids.renumbered","what":"Set once the tables read from Google were numbered 1, 2, 3…","n":1},{"pat":"google.resync","what":"Linked tables to read again after an upgrade. Only there while one is waiting.","n":0}],"orphans":["row-id:17","row-id:18"],"strays":[{"table":"Zones","name":"35487|2332","key":"c12"}],"files":[{"name":"ukmac.db","what":"The database itself.","size":"1.5 MB"},{"name":"ukmac.db-wal, -shm","what":"SQLite's write-ahead log (WAL mode): recent changes not yet folded into the file.","size":"4.4 MB"},{"name":"google.json","what":"Google sign-in: tokens, email, name. Owner-only, and kept out of the database so backups and .ukmac files never carry it.","size":""},{"name":"assistant/","what":"The AI chat's local engine and model file. Nothing from the tables is stored here.","size":"1.2 GB"},{"name":"ui/","what":"Screen-only updates the app downloaded, and which one is in use.","size":"66 B"},{"name":"ukmac.db.before-*","what":"22 hand-made safety copies from development. Not made by the app; safe to delete when not needed.","size":"25.3 MB"},{"name":"<name>.ukmac","what":"A MAC saved to a file: its tables, columns, dashboards and Google links. No rows, no location, no sign-in.","size":""},{"name":"localStorage","what":"Screen choices only: theme, folded sidebar groups, folded table sections.","size":""}],"tables":[{"id":1,"title":"Zones","heading":"Setup","about":"The farm's zones and plots. Every table's Zone picks a Plot from here.","key":"zones","rows":165,"imports":29,"google":{"tab":"Zone_Map_Data","synced":"2026-11-21 02:55:30"},"cols":[{"k":"c11","n":"ID","t":"number","fl":165,"d":165,"al":["Id","No","No."],"a":1},{"k":"c1","n":"Zone","t":"text","fl":165,"d":11,"r":1},{"k":"c2","n":"Plot","t":"text","fl":142,"d":142,"r":1},{"k":"c3","n":"Plant capacity","t":"number","fl":0,"d":0},{"k":"c4","n":"Note","t":"text","fl":1,"d":1},{"k":"c5","n":"Zone number","t":"number","fl":135,"d":10},{"k":"c6","n":"Row","t":"number","fl":165,"d":3},{"k":"c7","n":"Column","t":"number","fl":165,"d":9},{"k":"c8","n":"Plot status","t":"text","fl":165,"d":3},{"k":"c9","n":"Status name","t":"text","fl":34,"d":11},{"k":"c10","n":"Outline","t":"text","fl":163,"d":162},{"k":"c12","n":"35487|2332","t":"text","fl":0,"d":0}]},{"id":15,"title":"Zone Measurement","heading":"Setup","about":"Each plot's measured size: the area in the plan against the width and length measured, and the error between them. The zone and zone number are the plot's group, read from Zones.","key":"zone-measurement","rows":112,"imports":62,"google":{"tab":"Zone Measurement","synced":"2026-11-21 02:55:30"},"cols":[{"k":"c18","n":"ID","t":"number","fl":112,"d":112,"al":["Id","No","No."],"a":1},{"k":"c1","n":"Zone plot","t":"link","fl":112,"d":112,"s":"'Zones'[Plot]","r":1,"lm":112,"lu":0},{"k":"c10","n":"Zone","t":"formula","fl":0,"d":0,"f":"=IF([Zone plot]=\"\",\"\",LOOKUP('Zones'[Zone],'Zones'[Plot],[Zone plot],\"\"))"},{"k":"c11","n":"Zone number","t":"formula","fl":0,"d":0,"f":"=IF([Zone plot]=\"\",\"\",LOOKUP('Zones'[Zone number],'Zones'[Plot],[Zone plot],\"\"))"},{"k":"c12","n":"Area in plan","t":"number","fl":112,"d":2,"u":"m²","mn":0},{"k":"c13","n":"Actual width","t":"number","fl":112,"d":13,"u":"m","al":["Width","Width (m)"],"mn":0},{"k":"c14","n":"Actual length","t":"number","fl":112,"d":50,"u":"m","al":["Length","Length (m)"],"mn":0},{"k":"c15","n":"Actual area","t":"formula","fl":0,"d":0,"u":"m²","f":"=IF(OR([Actual width]=\"\",[Actual length]=\"\"),\"\",ROUND([Actual width]*[Actual length],2))","al":["Area","Area (m²)"]},{"k":"c16","n":"Measure error","t":"formula","fl":0,"d":0,"u":"m²","f":"=IF(OR([Actual width]=\"\",[Actual length]=\"\",[Area in plan]=\"\"),\"\",ROUND([Actual width]*[Actual length]-[Area in plan],2))"},{"k":"c17","n":"Error %","t":"formula","fl":0,"d":0,"f":"=IF(OR([Actual width]=\"\",[Actual length]=\"\",[Area in plan]=\"\",[Area in plan]=0),\"\",ROUND((ROUND([Actual width]*[Actual length],2)-[Area in plan])/[Area in plan]*100,2))"},{"k":"c9","n":"Note","t":"text","fl":0,"d":0}]},{"id":16,"title":"Batch","heading":"Nursery","about":"The nursery's batches: a number (B1, B2, …) and the variety each is. Nursery Progress and Zone Records pick their batch from here.","key":"batches","rows":11,"imports":50,"google":{"tab":"Nursery Progress","synced":"2026-11-21 02:55:30"},"cols":[{"k":"c4","n":"ID","t":"number","fl":11,"d":11,"al":["Id","No","No."],"a":1},{"k":"c1","n":"Batch number","t":"text","fl":11,"d":11,"al":["Batch #","Batch","Batch no","Batch No."],"r":1},{"k":"c2","n":"Variety name","t":"text","fl":11,"d":3,"al":["Plant type","Variety","Variety Name"],"r":1}]},{"id":3,"title":"Nursery Progress","heading":"Nursery","about":"How each batch is doing in the nursery: how many seedlings, how many healthy, what was wrong with the rest, and when it was supplied.","key":"nursery-batches","rows":10,"imports":52,"google":{"tab":"Nursery Progress","synced":"2026-11-21 02:55:31"},"cols":[{"k":"c31","n":"ID","t":"number","fl":10,"d":10,"al":["Id","No","No."],"a":1},{"k":"c1","n":"Batch number","t":"link","fl":10,"d":10,"g":"Batch","s":"'Batch'[Batch number]","al":["Batch #","Batch","Batch no","Batch No."],"r":1,"lm":10,"lu":0},{"k":"c30","n":"Variety name","t":"formula","fl":0,"d":0,"g":"Batch","f":"=IF([Batch number]=\"\",\"\",LOOKUP('Batch'[Variety name],'Batch'[Batch number],[Batch number],\"\"))","al":["Variety","Plant type"]},{"k":"c5","n":"Total number","t":"number","fl":10,"d":9,"g":"Seedlings","r":1,"mn":0},{"k":"c6","n":"Healthy number","t":"number","fl":10,"d":10,"g":"Seedlings","al":["Healthy"],"mn":0},{"k":"c7","n":"Stem rot","t":"number","fl":10,"d":10,"g":"Not healthy","mn":0},{"k":"c8","n":"Leaf rot","t":"number","fl":10,"d":9,"g":"Not healthy","mn":0},{"k":"c9","n":"Smaller","t":"number","fl":10,"d":10,"g":"Not healthy","mn":0},{"k":"c10","n":"Disease","t":"number","fl":10,"d":10,"g":"Not healthy","mn":0},{"k":"c11","n":"Physical damage","t":"number","fl":10,"d":10,"g":"Not healthy","mn":0},{"k":"c12","n":"Total unhealthy","t":"formula","fl":0,"d":0,"g":"Not healthy","f":"=IF(COUNT([Stem rot],[Leaf rot],[Smaller],[Disease],[Physical damage])=0,\"\",SUM([Stem rot],[Leaf rot],[Smaller],[Disease],[Physical damage]))","al":["Not healthy"]},{"k":"c13","n":"Healthy %","t":"formula","fl":0,"d":0,"g":"Check","f":"=IF(OR([Healthy number]=\"\",[Total number]=\"\",[Total number]=0),\"\",ROUND([Healthy number]/[Total number]*100,2))"},{"k":"c29","n":"Count check","t":"formula","fl":0,"d":0,"g":"Check","f":"=IF(OR([Total number]=\"\",COUNT([Healthy number],[Stem rot],[Leaf rot],[Smaller],[Disease],[Physical damage])=0),\"\",IF(SUM([Healthy number],[Stem rot],[Leaf rot],[Smaller],[Disease],[Physical damage])=[Total number],\"OK\",IF(SUM([Healthy number],[Stem rot],[Leaf rot],[Smaller],[Disease],[Physical damage])<[Total number],([Total number]-SUM([Healthy number],[Stem rot],[Leaf rot],[Smaller],[Disease],[Physical damage]))&\" missing\",(SUM([Healthy number],[Stem rot],[Leaf rot],[Smaller],[Disease],[Physical damage])-[Total number])&\" over\")))"},{"k":"c14","n":"Supply date start","t":"date","fl":9,"d":9,"g":"Supply","al":["Supply date","Supply start"]},{"k":"c15","n":"Supply date end","t":"date","fl":9,"d":9,"g":"Supply","al":["Supply end"]},{"k":"c3","n":"Origin","t":"text","fl":10,"d":2},{"k":"c4","n":"Supply date","t":"date","fl":9,"d":9},{"k":"c16","n":"Min height (cm)","t":"number","fl":10,"d":5},{"k":"c17","n":"Min height (%)","t":"number","fl":0,"d":0},{"k":"c18","n":"Max height (cm)","t":"number","fl":10,"d":9},{"k":"c19","n":"Max height (%)","t":"number","fl":0,"d":0},{"k":"c20","n":"Mean height (cm)","t":"number","fl":10,"d":8},{"k":"c21","n":"Mean height (%)","t":"number","fl":0,"d":0},{"k":"c22","n":"Leaf #/plant","t":"text","fl":10,"d":3},{"k":"c23","n":"Fertilizer name","t":"text","fl":0,"d":0},{"k":"c24","n":"Fertilizer concentration","t":"text","fl":0,"d":0},{"k":"c25","n":"Pesticide name","t":"text","fl":0,"d":0},{"k":"c26","n":"Pesticide concentration","t":"text","fl":0,"d":0},{"k":"c27","n":"Watering (times/day)","t":"number","fl":10,"d":1},{"k":"c28","n":"Note","t":"text","fl":1,"d":1}]},{"id":4,"title":"Plant Progress","heading":"Planting","about":"","key":"zone-records","rows":102,"imports":65,"google":{"tab":"Plant Progress","synced":"2026-11-21 02:55:31"},"cols":[{"k":"c13","n":"ID","t":"number","fl":102,"d":102,"al":["Id","No","No."],"a":1},{"k":"c6","n":"Nursery batch","t":"link","fl":102,"d":9,"s":"'Batch'[Batch number]","al":["Seedling batch"],"lm":102,"lu":0},{"k":"c5","n":"Plant type","t":"link","fl":102,"d":2,"s":"'Batch'[Variety name]","al":["Chili variety"],"lm":102,"lu":0},{"k":"c12","n":"Zone number","t":"formula","fl":0,"d":0,"f":"=IF([Zone plot]=\"\",\"\",LOOKUP('Zones'[Zone number],'Zones'[Plot],[Zone plot],\"\"))"},{"k":"c1","n":"Zone plot","t":"link","fl":102,"d":102,"s":"'Zones'[Plot]","al":["Block #"],"r":1,"lm":102,"lu":0},{"k":"c2","n":"Record date","t":"date","fl":102,"d":27,"al":["Planting date"],"r":1},{"k":"c3","n":"Day number","t":"number","fl":102,"d":5,"al":["Date #"]},{"k":"c4","n":"Plant count","t":"number","fl":102,"d":83,"g":"Total chili plants planted","al":["Total chili plants planted › number"]},{"k":"c8","n":"Replant count","t":"number","fl":93,"d":47,"g":"Replanting plants","al":["Replanting plants › Plant No"]},{"k":"c9","n":"Replant date","t":"date","fl":93,"d":46,"g":"Replanting plants","al":["Replanting plants › Date"]},{"k":"c10","n":"Dead plant","t":"number","fl":102,"d":58,"g":"Plant dead after planting","al":["Plant dead after palnting › #","Plant dead after planting › #"]},{"k":"c7","n":"Status","t":"text","fl":102,"d":6},{"k":"c11","n":"Note","t":"text","fl":46,"d":5,"al":["Others"]}]},{"id":5,"title":"Soil Preparation","heading":"Planting","about":"Record how each zone's soil is prepared before planting — ploughing, beds, compost and soil tests.","key":"soil-preparation","rows":0,"imports":0,"google":null,"cols":[{"k":"c4","n":"ID","t":"number","fl":0,"d":0,"al":["Id","No","No."],"a":1},{"k":"c1","n":"Date","t":"date","fl":0,"d":0},{"k":"c2","n":"Zone","t":"link","fl":0,"d":0,"s":"'Zones'[Plot]","lm":0,"lu":0},{"k":"c3","n":"Note","t":"text","fl":0,"d":0}]},{"id":6,"title":"Irrigation","heading":"Planting","about":"Plan and log watering for each zone: when, how long and how much.","key":"irrigation","rows":0,"imports":0,"google":null,"cols":[{"k":"c4","n":"ID","t":"number","fl":0,"d":0,"al":["Id","No","No."],"a":1},{"k":"c1","n":"Date","t":"date","fl":0,"d":0},{"k":"c2","n":"Zone","t":"link","fl":0,"d":0,"s":"'Zones'[Plot]","lm":0,"lu":0},{"k":"c3","n":"Note","t":"text","fl":0,"d":0}]},{"id":7,"title":"Fertigation","heading":"Planting","about":"The fertilizer given to each zone plot through the irrigation water, round by round: what, how much and when. Read from the Google Sheet's Fertilizer tab.","key":"fertigation","rows":27,"imports":17,"google":{"tab":"Fertilizer","synced":"2026-11-21 02:55:31"},"cols":[{"k":"c4","n":"ID","t":"number","fl":27,"d":27,"al":["Id","No","No."],"a":1},{"k":"c1","n":"Date","t":"date","fl":0,"d":0,"al":["Date applied","date_applied","Actual date","actual_date"]},{"k":"c2","n":"Zone","t":"link","fl":27,"d":9,"s":"'Zones'[Plot]","al":["Zone plot","zone_plot"],"lm":27,"lu":0},{"k":"c5","n":"Application","t":"text","fl":27,"d":3,"al":["Application round","application_round"]},{"k":"c8","n":"Applied","t":"yesno","fl":27,"d":2},{"k":"c6","n":"Fertilizer","t":"text","fl":27,"d":3,"al":["Fertilizer type","fertilizer_type","Mix"]},{"k":"c7","n":"Quantity","t":"number","fl":27,"d":12,"al":["quantity","Dose"],"mn":0}]},{"id":8,"title":"Pruning","heading":"Planting","about":"Track pruning rounds across the zones and who did them.","key":"pruning","rows":27,"imports":18,"google":{"tab":"Pruning","synced":"2026-11-21 02:55:31"},"cols":[{"k":"c4","n":"ID","t":"number","fl":27,"d":27,"al":["Id","No","No."],"a":1},{"k":"c5","n":"Plan","t":"number","fl":0,"d":0,"al":["Plan ID","plan_id"]},{"k":"c2","n":"Zone","t":"link","fl":27,"d":9,"s":"'Zones'[Plot]","al":["Zone plot","zone_plot"],"lm":27,"lu":0},{"k":"c6","n":"Round","t":"number","fl":27,"d":3,"al":["Pruning round","pruning_round","pruning_round_type_id"]},{"k":"c7","n":"Round name","t":"text","fl":27,"d":3,"al":["round_name"]},{"k":"c8","n":"Plants","t":"number","fl":27,"d":26,"al":["Plants Eligible for Pruning","plants_eligible_for_pruning"]},{"k":"c9","n":"Applicable","t":"yesno","fl":27,"d":2},{"k":"c10","n":"Planned date","t":"date","fl":26,"d":11,"al":["planned_date"]},{"k":"c11","n":"Date","t":"date","fl":24,"d":16,"al":["Date applied","date_applied","Actual date","actual_date"]}]},{"id":9,"title":"Pesticides","heading":"Planting","about":"Each spray on a zone plot (1st, 2nd, …): the disease, the chemical, its dose and the date. Read from the Google Sheet's Fungicide tab.","key":"pesticides","rows":27,"imports":16,"google":{"tab":"Fungicide","synced":"2026-11-21 02:55:31"},"cols":[{"k":"c4","n":"ID","t":"number","fl":27,"d":27,"al":["Id","No","No."],"a":1},{"k":"c2","n":"Zone","t":"link","fl":27,"d":9,"s":"'Zones'[Plot]","al":["Zone plot","zone_plot"],"lm":27,"lu":0},{"k":"c5","n":"Application","t":"text","fl":27,"d":3,"al":["Application round","application_round"]},{"k":"c6","n":"Disease","t":"text","fl":27,"d":3,"al":["Target fungi","target_fungi","target_fungus","target_disease"]},{"k":"c1","n":"Date","t":"date","fl":27,"d":15,"al":["Date applied","date_applied","Actual date","actual_date"]},{"k":"c7","n":"Chemical","t":"text","fl":27,"d":3,"al":["Active ingredient","active_ingredient","Active ingredients","active_ingredients"]},{"k":"c8","n":"Dose","t":"text","fl":27,"d":3,"al":["Dosage","dosage"]}]},{"id":10,"title":"Harvest","heading":"Planting","about":"Record each harvest: the plot, whether the chili was ripe or unripe, the date and the yield in kg. Its dashboard adds them up by day and by zone number.","key":"harvest","rows":1184,"imports":56,"google":{"tab":"Harvest","synced":"2026-11-21 02:55:31"},"cols":[{"k":"c4","n":"ID","t":"number","fl":1184,"d":1184,"al":["Id","No","No."],"a":1},{"k":"c5","n":"Zone plot","t":"link","fl":1184,"d":112,"s":"'Zones'[Plot]","al":["Zone","Plot"],"r":1,"lm":1184,"lu":0},{"k":"c9","n":"Zone number","t":"formula","fl":0,"d":0,"f":"=IF([Zone plot]=\"\",\"\",LOOKUP('Zones'[Zone number],'Zones'[Plot],[Zone plot],\"\"))"},{"k":"c6","n":"Chili type","t":"choice","fl":1184,"d":2,"o":["ripe","unripe"],"r":1},{"k":"c7","n":"Date harvest","t":"date","fl":1184,"d":145,"al":["Date","Harvest date"],"r":1},{"k":"c8","n":"Harvest yield","t":"number","fl":1184,"d":811,"u":"kg","al":["Yield","Harvest yield (kg)","Weight","Weight (kg)"],"r":1,"mn":0},{"k":"c10","n":"Ripe yield","t":"formula","fl":0,"d":0,"u":"kg","f":"=IF([Chili type]=\"ripe\",[Harvest yield],\"\")"},{"k":"c11","n":"Unripe yield","t":"formula","fl":0,"d":0,"u":"kg","f":"=IF([Chili type]=\"unripe\",[Harvest yield],\"\")"}]},{"id":11,"title":"QA/QC Management","heading":"QA/QC","about":"Quality checks on the crop, plot by plot and stage by stage: the approved 10-stage QC form, a row per QC record (its plot the row's Zone, its planting the row's Date).","key":"qa-qc-management","rows":102,"imports":56,"google":{"tab":"QA QC","synced":"2026-11-21 02:55:32"},"cols":[{"k":"c334","n":"ID","t":"number","fl":102,"d":102,"al":["Id","No","No."],"a":1},{"k":"c1","n":"Date","t":"date","fl":102,"d":27,"al":["Planting Date"],"r":1},{"k":"c2","n":"Zone","t":"link","fl":102,"d":102,"s":"'Zones'[Plot]","al":["Block"],"r":1,"lm":102,"lu":0},{"k":"c73","n":"0 DAT Transplant","t":"date","fl":102,"d":27,"b":"1 · Transplant (0 DAT)"},{"k":"c7","n":"4–5, good","t":"number","fl":102,"d":5,"g":"Seedling Leaf Stage (No.)","b":"1 · Transplant (0 DAT)","mn":0},{"k":"c8","n":"3, >5","t":"number","fl":102,"d":4,"g":"Seedling Leaf Stage (No.)","b":"1 · Transplant (0 DAT)","mn":0},{"k":"c9","n":"Disease","t":"number","fl":102,"d":2,"g":"Seedling Leaf Stage (No.)","b":"1 · Transplant (0 DAT)","mn":0},{"k":"c10","n":"Healthy","t":"number","fl":102,"d":5,"g":"Seedling Health / Vigor (No.)","b":"1 · Transplant (0 DAT)","mn":0},{"k":"c11","n":"Medium","t":"number","fl":102,"d":4,"g":"Seedling Health / Vigor (No.)","b":"1 · Transplant (0 DAT)","mn":0},{"k":"c12","n":"Wilt","t":"number","fl":102,"d":2,"g":"Seedling Health / Vigor (No.)","b":"1 · Transplant (0 DAT)","mn":0},{"k":"c76","n":"7 DAT Establishment","t":"date","fl":102,"d":27,"b":"2 · Establishment (7 DAT)"},{"k":"c15","n":"Live plant","t":"number","fl":102,"d":3,"g":"Plant Survival (No.)","b":"2 · Establishment (7 DAT)","mn":0},{"k":"c16","n":"Dead plant","t":"formula","fl":0,"d":0,"g":"Plant Survival (No.)","b":"2 · Establishment (7 DAT)","f":"=IF([Live plant]=\"\",\"\",20-[Live plant])"},{"k":"c17","n":"Upright plants","t":"number","fl":102,"d":6,"g":"New Growth (No.)","b":"2 · Establishment (7 DAT)","mn":0},{"k":"c18","n":"Uneven / Wilt","t":"number","fl":102,"d":4,"g":"New Growth (No.)","b":"2 · Establishment (7 DAT)","mn":0},{"k":"c78","n":"30 DAT Vegetative","t":"date","fl":82,"d":21,"b":"3 · Vegetative (30 DAT)"},{"k":"c79","n":"P#1","t":"number","fl":82,"d":3,"g":"Plant Vigor Score (1–5)","b":"3 · Vegetative (30 DAT)","mn":1,"mx":5},{"k":"c80","n":"P#2","t":"number","fl":82,"d":3,"g":"Plant Vigor Score (1–5)","b":"3 · Vegetative (30 DAT)","mn":1,"mx":5},{"k":"c81","n":"P#3","t":"number","fl":82,"d":3,"g":"Plant Vigor Score (1–5)","b":"3 · Vegetative (30 DAT)","mn":1,"mx":5},{"k":"c82","n":"P#4","t":"number","fl":82,"d":3,"g":"Plant Vigor Score (1–5)","b":"3 · Vegetative (30 DAT)","mn":1,"mx":5},{"k":"c83","n":"P#5","t":"number","fl":82,"d":3,"g":"Plant Vigor Score (1–5)","b":"3 · Vegetative (30 DAT)","mn":1,"mx":5},{"k":"c84","n":"P#6","t":"number","fl":82,"d":3,"g":"Plant Vigor Score (1–5)","b":"3 · Vegetative (30 DAT)","mn":1,"mx":5},{"k":"c85","n":"P#7","t":"number","fl":82,"d":3,"g":"Plant Vigor Score (1–5)","b":"3 · Vegetative (30 DAT)","mn":1,"mx":5},{"k":"c86","n":"P#8","t":"number","fl":82,"d":3,"g":"Plant Vigor Score (1–5)","b":"3 · Vegetative (30 DAT)","mn":1,"mx":5},{"k":"c87","n":"P#9","t":"number","fl":82,"d":3,"g":"Plant Vigor Score (1–5)","b":"3 · Vegetative (30 DAT)","mn":1,"mx":5},{"k":"c88","n":"P#10","t":"number","fl":82,"d":3,"g":"Plant Vigor Score (1–5)","b":"3 · Vegetative (30 DAT)","mn":1,"mx":5},{"k":"c89","n":"P#11","t":"number","fl":82,"d":3,"g":"Plant Vigor Score (1–5)","b":"3 · Vegetative (30 DAT)","mn":1,"mx":5},{"k":"c90","n":"P#12","t":"number","fl":82,"d":3,"g":"Plant Vigor Score (1–5)","b":"3 · Vegetative (30 DAT)","mn":1,"mx":5},{"k":"c91","n":"P#13","t":"number","fl":82,"d":3,"g":"Plant Vigor Score (1–5)","b":"3 · Vegetative (30 DAT)","mn":1,"mx":5},{"k":"c92","n":"P#14","t":"number","fl":82,"d":3,"g":"Plant Vigor Score (1–5)","b":"3 · Vegetative (30 DAT)","mn":1,"mx":5},{"k":"c93","n":"P#15","t":"number","fl":82,"d":3,"g":"Plant Vigor Score (1–5)","b":"3 · Vegetative (30 DAT)","mn":1,"mx":5},{"k":"c94","n":"P#16","t":"number","fl":82,"d":3,"g":"Plant Vigor Score (1–5)","b":"3 · Vegetative (30 DAT)","mn":1,"mx":5},{"k":"c95","n":"P#17","t":"number","fl":82,"d":3,"g":"Plant Vigor Score (1–5)","b":"3 · Vegetative (30 DAT)","mn":1,"mx":5},{"k":"c96","n":"P#18","t":"number","fl":82,"d":3,"g":"Plant Vigor Score (1–5)","b":"3 · Vegetative (30 DAT)","mn":1,"mx":5},{"k":"c97","n":"P#19","t":"number","fl":82,"d":3,"g":"Plant Vigor Score (1–5)","b":"3 · Vegetative (30 DAT)","mn":1,"mx":5},{"k":"c98","n":"P#20","t":"number","fl":82,"d":3,"g":"Plant Vigor Score (1–5)","b":"3 · Vegetative (30 DAT)","mn":1,"mx":5},{"k":"c99","n":"P#1","t":"number","fl":82,"d":60,"u":"cm","g":"Plant Height (cm)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c100","n":"P#2","t":"number","fl":82,"d":59,"u":"cm","g":"Plant Height (cm)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c101","n":"P#3","t":"number","fl":82,"d":64,"u":"cm","g":"Plant Height (cm)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c102","n":"P#4","t":"number","fl":82,"d":65,"u":"cm","g":"Plant Height (cm)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c103","n":"P#5","t":"number","fl":82,"d":62,"u":"cm","g":"Plant Height (cm)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c104","n":"P#6","t":"number","fl":82,"d":62,"u":"cm","g":"Plant Height (cm)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c105","n":"P#7","t":"number","fl":82,"d":64,"u":"cm","g":"Plant Height (cm)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c106","n":"P#8","t":"number","fl":82,"d":56,"u":"cm","g":"Plant Height (cm)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c107","n":"P#9","t":"number","fl":82,"d":62,"u":"cm","g":"Plant Height (cm)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c108","n":"P#10","t":"number","fl":82,"d":62,"u":"cm","g":"Plant Height (cm)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c109","n":"P#11","t":"number","fl":82,"d":63,"u":"cm","g":"Plant Height (cm)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c110","n":"P#12","t":"number","fl":82,"d":59,"u":"cm","g":"Plant Height (cm)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c111","n":"P#13","t":"number","fl":82,"d":60,"u":"cm","g":"Plant Height (cm)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c112","n":"P#14","t":"number","fl":82,"d":65,"u":"cm","g":"Plant Height (cm)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c113","n":"P#15","t":"number","fl":82,"d":62,"u":"cm","g":"Plant Height (cm)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c114","n":"P#16","t":"number","fl":82,"d":63,"u":"cm","g":"Plant Height (cm)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c115","n":"P#17","t":"number","fl":82,"d":67,"u":"cm","g":"Plant Height (cm)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c116","n":"P#18","t":"number","fl":82,"d":59,"u":"cm","g":"Plant Height (cm)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c117","n":"P#19","t":"number","fl":82,"d":60,"u":"cm","g":"Plant Height (cm)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c118","n":"P#20","t":"number","fl":82,"d":62,"u":"cm","g":"Plant Height (cm)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c119","n":"1A","t":"number","fl":82,"d":59,"u":"cm","g":"Canopy Diameter A (cm) – widest direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c120","n":"2A","t":"number","fl":82,"d":58,"u":"cm","g":"Canopy Diameter A (cm) – widest direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c121","n":"3A","t":"number","fl":82,"d":60,"u":"cm","g":"Canopy Diameter A (cm) – widest direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c122","n":"4A","t":"number","fl":82,"d":62,"u":"cm","g":"Canopy Diameter A (cm) – widest direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c123","n":"5A","t":"number","fl":82,"d":62,"u":"cm","g":"Canopy Diameter A (cm) – widest direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c124","n":"6A","t":"number","fl":82,"d":61,"u":"cm","g":"Canopy Diameter A (cm) – widest direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c125","n":"7A","t":"number","fl":82,"d":59,"u":"cm","g":"Canopy Diameter A (cm) – widest direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c126","n":"8A","t":"number","fl":82,"d":60,"u":"cm","g":"Canopy Diameter A (cm) – widest direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c127","n":"9A","t":"number","fl":82,"d":63,"u":"cm","g":"Canopy Diameter A (cm) – widest direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c128","n":"10A","t":"number","fl":82,"d":57,"u":"cm","g":"Canopy Diameter A (cm) – widest direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c129","n":"11A","t":"number","fl":82,"d":63,"u":"cm","g":"Canopy Diameter A (cm) – widest direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c130","n":"12A","t":"number","fl":82,"d":63,"u":"cm","g":"Canopy Diameter A (cm) – widest direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c131","n":"13A","t":"number","fl":82,"d":59,"u":"cm","g":"Canopy Diameter A (cm) – widest direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c132","n":"14A","t":"number","fl":82,"d":63,"u":"cm","g":"Canopy Diameter A (cm) – widest direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c133","n":"15A","t":"number","fl":82,"d":58,"u":"cm","g":"Canopy Diameter A (cm) – widest direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c134","n":"16A","t":"number","fl":82,"d":59,"u":"cm","g":"Canopy Diameter A (cm) – widest direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c135","n":"17A","t":"number","fl":82,"d":59,"u":"cm","g":"Canopy Diameter A (cm) – widest direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c136","n":"18A","t":"number","fl":82,"d":60,"u":"cm","g":"Canopy Diameter A (cm) – widest direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c137","n":"19A","t":"number","fl":82,"d":57,"u":"cm","g":"Canopy Diameter A (cm) – widest direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c138","n":"20A","t":"number","fl":82,"d":66,"u":"cm","g":"Canopy Diameter A (cm) – widest direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c139","n":"1B","t":"number","fl":82,"d":57,"u":"cm","g":"Canopy Diameter B (cm) – perpendicular direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c140","n":"2B","t":"number","fl":82,"d":59,"u":"cm","g":"Canopy Diameter B (cm) – perpendicular direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c141","n":"3B","t":"number","fl":82,"d":60,"u":"cm","g":"Canopy Diameter B (cm) – perpendicular direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c142","n":"4B","t":"number","fl":82,"d":61,"u":"cm","g":"Canopy Diameter B (cm) – perpendicular direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c143","n":"5B","t":"number","fl":82,"d":63,"u":"cm","g":"Canopy Diameter B (cm) – perpendicular direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c144","n":"6B","t":"number","fl":82,"d":62,"u":"cm","g":"Canopy Diameter B (cm) – perpendicular direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c145","n":"7B","t":"number","fl":82,"d":60,"u":"cm","g":"Canopy Diameter B (cm) – perpendicular direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c146","n":"8B","t":"number","fl":82,"d":60,"u":"cm","g":"Canopy Diameter B (cm) – perpendicular direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c147","n":"9B","t":"number","fl":82,"d":65,"u":"cm","g":"Canopy Diameter B (cm) – perpendicular direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c148","n":"10B","t":"number","fl":82,"d":59,"u":"cm","g":"Canopy Diameter B (cm) – perpendicular direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c149","n":"11B","t":"number","fl":82,"d":62,"u":"cm","g":"Canopy Diameter B (cm) – perpendicular direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c150","n":"12B","t":"number","fl":82,"d":61,"u":"cm","g":"Canopy Diameter B (cm) – perpendicular direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c151","n":"13B","t":"number","fl":82,"d":64,"u":"cm","g":"Canopy Diameter B (cm) – perpendicular direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c152","n":"14B","t":"number","fl":82,"d":58,"u":"cm","g":"Canopy Diameter B (cm) – perpendicular direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c153","n":"15B","t":"number","fl":82,"d":64,"u":"cm","g":"Canopy Diameter B (cm) – perpendicular direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c154","n":"16B","t":"number","fl":82,"d":61,"u":"cm","g":"Canopy Diameter B (cm) – perpendicular direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c155","n":"17B","t":"number","fl":82,"d":63,"u":"cm","g":"Canopy Diameter B (cm) – perpendicular direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c156","n":"18B","t":"number","fl":82,"d":61,"u":"cm","g":"Canopy Diameter B (cm) – perpendicular direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c157","n":"19B","t":"number","fl":82,"d":66,"u":"cm","g":"Canopy Diameter B (cm) – perpendicular direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c158","n":"20B","t":"number","fl":82,"d":59,"u":"cm","g":"Canopy Diameter B (cm) – perpendicular direction","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c159","n":"P#1","t":"number","fl":82,"d":6,"g":"Branching (No. branches/plant)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c160","n":"P#2","t":"number","fl":82,"d":6,"g":"Branching (No. branches/plant)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c161","n":"P#3","t":"number","fl":82,"d":6,"g":"Branching (No. branches/plant)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c162","n":"P#4","t":"number","fl":82,"d":6,"g":"Branching (No. branches/plant)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c163","n":"P#5","t":"number","fl":82,"d":6,"g":"Branching (No. branches/plant)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c164","n":"P#6","t":"number","fl":82,"d":6,"g":"Branching (No. branches/plant)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c165","n":"P#7","t":"number","fl":82,"d":6,"g":"Branching (No. branches/plant)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c166","n":"P#8","t":"number","fl":82,"d":6,"g":"Branching (No. branches/plant)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c167","n":"P#9","t":"number","fl":82,"d":6,"g":"Branching (No. branches/plant)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c168","n":"P#10","t":"number","fl":82,"d":6,"g":"Branching (No. branches/plant)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c169","n":"P#11","t":"number","fl":82,"d":6,"g":"Branching (No. branches/plant)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c170","n":"P#12","t":"number","fl":82,"d":6,"g":"Branching (No. branches/plant)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c171","n":"P#13","t":"number","fl":82,"d":6,"g":"Branching (No. branches/plant)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c172","n":"P#14","t":"number","fl":82,"d":6,"g":"Branching (No. branches/plant)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c173","n":"P#15","t":"number","fl":82,"d":6,"g":"Branching (No. branches/plant)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c174","n":"P#16","t":"number","fl":82,"d":6,"g":"Branching (No. branches/plant)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c175","n":"P#17","t":"number","fl":82,"d":6,"g":"Branching (No. branches/plant)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c176","n":"P#18","t":"number","fl":82,"d":6,"g":"Branching (No. branches/plant)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c177","n":"P#19","t":"number","fl":82,"d":6,"g":"Branching (No. branches/plant)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c178","n":"P#20","t":"number","fl":82,"d":6,"g":"Branching (No. branches/plant)","b":"3 · Vegetative (30 DAT)","mn":0},{"k":"c179","n":"45 DAT Flowering","t":"date","fl":74,"d":19,"b":"4 · Flowering (45 DAT)"},{"k":"c180","n":"P#1","t":"number","fl":74,"d":18,"g":"Plant Flowering – Flowers per Plant (No.)","b":"4 · Flowering (45 DAT)","mn":0},{"k":"c181","n":"P#2","t":"number","fl":74,"d":18,"g":"Plant Flowering – Flowers per Plant (No.)","b":"4 · Flowering (45 DAT)","mn":0},{"k":"c182","n":"P#3","t":"number","fl":74,"d":18,"g":"Plant Flowering – Flowers per Plant (No.)","b":"4 · Flowering (45 DAT)","mn":0},{"k":"c183","n":"P#4","t":"number","fl":74,"d":18,"g":"Plant Flowering – Flowers per Plant (No.)","b":"4 · Flowering (45 DAT)","mn":0},{"k":"c184","n":"P#5","t":"number","fl":74,"d":18,"g":"Plant Flowering – Flowers per Plant (No.)","b":"4 · Flowering (45 DAT)","mn":0},{"k":"c185","n":"P#6","t":"number","fl":74,"d":18,"g":"Plant Flowering – Flowers per Plant (No.)","b":"4 · Flowering (45 DAT)","mn":0},{"k":"c186","n":"P#7","t":"number","fl":74,"d":17,"g":"Plant Flowering – Flowers per Plant (No.)","b":"4 · Flowering (45 DAT)","mn":0},{"k":"c187","n":"P#8","t":"number","fl":74,"d":17,"g":"Plant Flowering – Flowers per Plant (No.)","b":"4 · Flowering (45 DAT)","mn":0},{"k":"c188","n":"P#9","t":"number","fl":74,"d":18,"g":"Plant Flowering – Flowers per Plant (No.)","b":"4 · Flowering (45 DAT)","mn":0},{"k":"c189","n":"P#10","t":"number","fl":74,"d":17,"g":"Plant Flowering – Flowers per Plant (No.)","b":"4 · Flowering (45 DAT)","mn":0},{"k":"c190","n":"P#11","t":"number","fl":74,"d":18,"g":"Plant Flowering – Flowers per Plant (No.)","b":"4 · Flowering (45 DAT)","mn":0},{"k":"c191","n":"P#12","t":"number","fl":74,"d":18,"g":"Plant Flowering – Flowers per Plant (No.)","b":"4 · Flowering (45 DAT)","mn":0},{"k":"c192","n":"P#13","t":"number","fl":74,"d":18,"g":"Plant Flowering – Flowers per Plant (No.)","b":"4 · Flowering (45 DAT)","mn":0},{"k":"c193","n":"P#14","t":"number","fl":74,"d":17,"g":"Plant Flowering – Flowers per Plant (No.)","b":"4 · Flowering (45 DAT)","mn":0},{"k":"c194","n":"P#15","t":"number","fl":74,"d":18,"g":"Plant Flowering – Flowers per Plant (No.)","b":"4 · Flowering (45 DAT)","mn":0},{"k":"c195","n":"P#16","t":"number","fl":74,"d":18,"g":"Plant Flowering – Flowers per Plant (No.)","b":"4 · Flowering (45 DAT)","mn":0},{"k":"c196","n":"P#17","t":"number","fl":74,"d":18,"g":"Plant Flowering – Flowers per Plant (No.)","b":"4 · Flowering (45 DAT)","mn":0},{"k":"c197","n":"P#18","t":"number","fl":74,"d":16,"g":"Plant Flowering – Flowers per Plant (No.)","b":"4 · Flowering (45 DAT)","mn":0},{"k":"c198","n":"P#19","t":"number","fl":74,"d":18,"g":"Plant Flowering – Flowers per Plant (No.)","b":"4 · Flowering (45 DAT)","mn":0},{"k":"c199","n":"P#20","t":"number","fl":74,"d":18,"g":"Plant Flowering – Flowers per Plant (No.)","b":"4 · Flowering (45 DAT)","mn":0},{"k":"c200","n":"Flower abortion","t":"percentage","fl":74,"d":55,"g":"Flower Abortion","b":"4 · Flowering (45 DAT)","mn":0,"mx":100},{"k":"c201","n":"60 DAT Fruit set","t":"date","fl":66,"d":17,"b":"5 · Fruit set (60 DAT)"},{"k":"c32","n":"Upright","t":"number","fl":66,"d":10,"g":"Fruit Orientation (No.)","b":"5 · Fruit set (60 DAT)","mn":0},{"k":"c33","n":"Mixed","t":"number","fl":66,"d":7,"g":"Fruit Orientation (No.)","b":"5 · Fruit set (60 DAT)","mn":0},{"k":"c34","n":"Different","t":"number","fl":66,"d":4,"g":"Fruit Orientation (No.)","b":"5 · Fruit set (60 DAT)","mn":0},{"k":"c35","n":"True-to-type","t":"number","fl":66,"d":10,"g":"Fruit Shape (No.)","b":"5 · Fruit set (60 DAT)","mn":0},{"k":"c36","n":"Variability","t":"number","fl":66,"d":7,"g":"Fruit Shape (No.)","b":"5 · Fruit set (60 DAT)","mn":0},{"k":"c37","n":"Off-type","t":"number","fl":66,"d":4,"g":"Fruit Shape (No.)","b":"5 · Fruit set (60 DAT)","mn":0},{"k":"c204","n":"P#1","t":"number","fl":66,"d":32,"g":"Young/Developing Fruits (No. fruits/plant)","b":"5 · Fruit set (60 DAT)","mn":0},{"k":"c205","n":"P#2","t":"number","fl":66,"d":28,"g":"Young/Developing Fruits (No. fruits/plant)","b":"5 · Fruit set (60 DAT)","mn":0},{"k":"c206","n":"P#3","t":"number","fl":66,"d":28,"g":"Young/Developing Fruits (No. fruits/plant)","b":"5 · Fruit set (60 DAT)","mn":0},{"k":"c207","n":"P#4","t":"number","fl":66,"d":29,"g":"Young/Developing Fruits (No. fruits/plant)","b":"5 · Fruit set (60 DAT)","mn":0},{"k":"c208","n":"P#5","t":"number","fl":66,"d":29,"g":"Young/Developing Fruits (No. fruits/plant)","b":"5 · Fruit set (60 DAT)","mn":0},{"k":"c209","n":"P#6","t":"number","fl":66,"d":31,"g":"Young/Developing Fruits (No. fruits/plant)","b":"5 · Fruit set (60 DAT)","mn":0},{"k":"c210","n":"P#7","t":"number","fl":66,"d":32,"g":"Young/Developing Fruits (No. fruits/plant)","b":"5 · Fruit set (60 DAT)","mn":0},{"k":"c211","n":"P#8","t":"number","fl":66,"d":28,"g":"Young/Developing Fruits (No. fruits/plant)","b":"5 · Fruit set (60 DAT)","mn":0},{"k":"c212","n":"P#9","t":"number","fl":66,"d":31,"g":"Young/Developing Fruits (No. fruits/plant)","b":"5 · Fruit set (60 DAT)","mn":0},{"k":"c213","n":"P#10","t":"number","fl":66,"d":33,"g":"Young/Developing Fruits (No. fruits/plant)","b":"5 · Fruit set (60 DAT)","mn":0},{"k":"c214","n":"P#11","t":"number","fl":66,"d":32,"g":"Young/Developing Fruits (No. fruits/plant)","b":"5 · Fruit set (60 DAT)","mn":0},{"k":"c215","n":"P#12","t":"number","fl":66,"d":28,"g":"Young/Developing Fruits (No. fruits/plant)","b":"5 · Fruit set (60 DAT)","mn":0},{"k":"c216","n":"P#13","t":"number","fl":66,"d":29,"g":"Young/Developing Fruits (No. fruits/plant)","b":"5 · Fruit set (60 DAT)","mn":0},{"k":"c217","n":"P#14","t":"number","fl":66,"d":27,"g":"Young/Developing Fruits (No. fruits/plant)","b":"5 · Fruit set (60 DAT)","mn":0},{"k":"c218","n":"P#15","t":"number","fl":66,"d":29,"g":"Young/Developing Fruits (No. fruits/plant)","b":"5 · Fruit set (60 DAT)","mn":0},{"k":"c219","n":"P#16","t":"number","fl":66,"d":30,"g":"Young/Developing Fruits (No. fruits/plant)","b":"5 · Fruit set (60 DAT)","mn":0},{"k":"c220","n":"P#17","t":"number","fl":66,"d":28,"g":"Young/Developing Fruits (No. fruits/plant)","b":"5 · Fruit set (60 DAT)","mn":0},{"k":"c221","n":"P#18","t":"number","fl":66,"d":28,"g":"Young/Developing Fruits (No. fruits/plant)","b":"5 · Fruit set (60 DAT)","mn":0},{"k":"c222","n":"P#19","t":"number","fl":66,"d":30,"g":"Young/Developing Fruits (No. fruits/plant)","b":"5 · Fruit set (60 DAT)","mn":0},{"k":"c223","n":"P#20","t":"number","fl":66,"d":28,"g":"Young/Developing Fruits (No. fruits/plant)","b":"5 · Fruit set (60 DAT)","mn":0},{"k":"c224","n":"75 DAT First Harvest","t":"date","fl":48,"d":12,"b":"6 · First Harvest (75 DAT)"},{"k":"c41","n":"Harvest date","t":"date","fl":48,"d":12,"b":"6 · First Harvest (75 DAT)"},{"k":"c225","n":"P#1","t":"number","fl":48,"d":33,"u":"cm","g":"Fruit Length (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c226","n":"P#2","t":"number","fl":48,"d":35,"u":"cm","g":"Fruit Length (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c227","n":"P#3","t":"number","fl":48,"d":32,"u":"cm","g":"Fruit Length (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c228","n":"P#4","t":"number","fl":48,"d":35,"u":"cm","g":"Fruit Length (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c229","n":"P#5","t":"number","fl":48,"d":33,"u":"cm","g":"Fruit Length (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c230","n":"P#6","t":"number","fl":48,"d":33,"u":"cm","g":"Fruit Length (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c231","n":"P#7","t":"number","fl":48,"d":36,"u":"cm","g":"Fruit Length (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c232","n":"P#8","t":"number","fl":48,"d":32,"u":"cm","g":"Fruit Length (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c233","n":"P#9","t":"number","fl":48,"d":36,"u":"cm","g":"Fruit Length (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c234","n":"P#10","t":"number","fl":48,"d":34,"u":"cm","g":"Fruit Length (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c235","n":"P#11","t":"number","fl":48,"d":34,"u":"cm","g":"Fruit Length (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c236","n":"P#12","t":"number","fl":48,"d":31,"u":"cm","g":"Fruit Length (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c237","n":"P#13","t":"number","fl":48,"d":32,"u":"cm","g":"Fruit Length (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c238","n":"P#14","t":"number","fl":48,"d":31,"u":"cm","g":"Fruit Length (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c239","n":"P#15","t":"number","fl":48,"d":38,"u":"cm","g":"Fruit Length (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c240","n":"P#16","t":"number","fl":48,"d":35,"u":"cm","g":"Fruit Length (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c241","n":"P#17","t":"number","fl":48,"d":33,"u":"cm","g":"Fruit Length (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c242","n":"P#18","t":"number","fl":48,"d":34,"u":"cm","g":"Fruit Length (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c243","n":"P#19","t":"number","fl":48,"d":36,"u":"cm","g":"Fruit Length (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c244","n":"P#20","t":"number","fl":48,"d":32,"u":"cm","g":"Fruit Length (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c245","n":"P#1","t":"number","fl":48,"d":37,"u":"cm","g":"Fruit Diameter (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c246","n":"P#2","t":"number","fl":48,"d":39,"u":"cm","g":"Fruit Diameter (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c247","n":"P#3","t":"number","fl":48,"d":36,"u":"cm","g":"Fruit Diameter (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c248","n":"P#4","t":"number","fl":48,"d":37,"u":"cm","g":"Fruit Diameter (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c249","n":"P#5","t":"number","fl":48,"d":36,"u":"cm","g":"Fruit Diameter (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c250","n":"P#6","t":"number","fl":48,"d":33,"u":"cm","g":"Fruit Diameter (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c251","n":"P#7","t":"number","fl":48,"d":35,"u":"cm","g":"Fruit Diameter (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c252","n":"P#8","t":"number","fl":48,"d":30,"u":"cm","g":"Fruit Diameter (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c253","n":"P#9","t":"number","fl":48,"d":42,"u":"cm","g":"Fruit Diameter (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c254","n":"P#10","t":"number","fl":48,"d":34,"u":"cm","g":"Fruit Diameter (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c255","n":"P#11","t":"number","fl":48,"d":34,"u":"cm","g":"Fruit Diameter (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c256","n":"P#12","t":"number","fl":48,"d":36,"u":"cm","g":"Fruit Diameter (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c257","n":"P#13","t":"number","fl":48,"d":38,"u":"cm","g":"Fruit Diameter (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c258","n":"P#14","t":"number","fl":48,"d":38,"u":"cm","g":"Fruit Diameter (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c259","n":"P#15","t":"number","fl":48,"d":36,"u":"cm","g":"Fruit Diameter (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c260","n":"P#16","t":"number","fl":48,"d":35,"u":"cm","g":"Fruit Diameter (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c261","n":"P#17","t":"number","fl":48,"d":38,"u":"cm","g":"Fruit Diameter (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c262","n":"P#18","t":"number","fl":48,"d":34,"u":"cm","g":"Fruit Diameter (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c263","n":"P#19","t":"number","fl":48,"d":35,"u":"cm","g":"Fruit Diameter (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c264","n":"P#20","t":"number","fl":48,"d":39,"u":"cm","g":"Fruit Diameter (cm)","b":"6 · First Harvest (75 DAT)","mn":0},{"k":"c265","n":"75 DAT+ Maturity","t":"date","fl":48,"d":12,"b":"7 · Maturity (75 DAT+)"},{"k":"c46","n":"Green","t":"number","fl":48,"d":8,"g":"Fruit Color (No.)","b":"7 · Maturity (75 DAT+)","mn":0},{"k":"c47","n":"Turning","t":"number","fl":48,"d":7,"g":"Fruit Color (No.)","b":"7 · Maturity (75 DAT+)","mn":0},{"k":"c48","n":"Red","t":"number","fl":48,"d":13,"g":"Fruit Color (No.)","b":"7 · Maturity (75 DAT+)","mn":0},{"k":"c267","n":"75–150 DAT Harvest","t":"date","fl":48,"d":12,"b":"8 · Harvest (75–150 DAT)"},{"k":"c51","n":"Total","t":"number","fl":48,"d":47,"u":"kg","g":"Marketable Fruit (kg)","b":"8 · Harvest (75–150 DAT)","mn":0},{"k":"c52","n":"Marketable","t":"number","fl":48,"d":47,"u":"kg","g":"Marketable Fruit (kg)","b":"8 · Harvest (75–150 DAT)","mn":0},{"k":"c53","n":"Pest damage","t":"number","fl":48,"d":41,"u":"kg","g":"Rejected (kg)","b":"8 · Harvest (75–150 DAT)","mn":0},{"k":"c54","n":"Disease","t":"number","fl":48,"d":38,"u":"kg","g":"Rejected (kg)","b":"8 · Harvest (75–150 DAT)","mn":0},{"k":"c55","n":"Too small","t":"number","fl":48,"d":40,"u":"kg","g":"Rejected (kg)","b":"8 · Harvest (75–150 DAT)","mn":0},{"k":"c56","n":"Deformed","t":"number","fl":48,"d":40,"u":"kg","g":"Rejected (kg)","b":"8 · Harvest (75–150 DAT)","mn":0},{"k":"c57","n":"Rot","t":"number","fl":48,"d":38,"u":"kg","g":"Rejected (kg)","b":"8 · Harvest (75–150 DAT)","mn":0},{"k":"c58","n":"Color reject","t":"number","fl":48,"d":43,"u":"kg","g":"Rejected (kg)","b":"8 · Harvest (75–150 DAT)","mn":0},{"k":"c59","n":"Total","t":"formula","fl":0,"d":0,"u":"kg","g":"Rejected (kg)","b":"8 · Harvest (75–150 DAT)","f":"=IF(COUNT([8 · Harvest (75–150 DAT) › Rejected (kg) › Pest damage],[8 · Harvest (75–150 DAT) › Rejected (kg) › Disease],[8 · Harvest (75–150 DAT) › Rejected (kg) › Too small],[8 · Harvest (75–150 DAT) › Rejected (kg) › Deformed],[8 · Harvest (75–150 DAT) › Rejected (kg) › Rot],[8 · Harvest (75–150 DAT) › Rejected (kg) › Color reject])<6,\"\",SUM([8 · Harvest (75–150 DAT) › Rejected (kg) › Pest damage],[8 · Harvest (75–150 DAT) › Rejected (kg) › Disease],[8 · Harvest (75–150 DAT) › Rejected (kg) › Too small],[8 · Harvest (75–150 DAT) › Rejected (kg) › Deformed],[8 · Harvest (75–150 DAT) › Rejected (kg) › Rot],[8 · Harvest (75–150 DAT) › Rejected (kg) › Color reject]))"},{"k":"c62","n":"Total plant","t":"number","fl":48,"d":40,"g":"Cumulative Yield","b":"8 · Harvest (75–150 DAT)","mn":0},{"k":"c269","n":"1st Date","t":"date","fl":48,"d":12,"g":"Cumulative Yield","b":"8 · Harvest (75–150 DAT)"},{"k":"c270","n":"1st Harvest","t":"number","fl":48,"d":46,"u":"kg/plant","g":"Cumulative Yield","b":"8 · Harvest (75–150 DAT)","mn":0},{"k":"c271","n":"2nd Date","t":"date","fl":36,"d":9,"g":"Cumulative Yield","b":"8 · Harvest (75–150 DAT)"},{"k":"c272","n":"2nd Harvest","t":"number","fl":36,"d":36,"u":"kg/plant","g":"Cumulative Yield","b":"8 · Harvest (75–150 DAT)","mn":0},{"k":"c273","n":"3rd Date","t":"date","fl":36,"d":9,"g":"Cumulative Yield","b":"8 · Harvest (75–150 DAT)"},{"k":"c274","n":"3rd Harvest","t":"number","fl":36,"d":35,"u":"kg/plant","g":"Cumulative Yield","b":"8 · Harvest (75–150 DAT)","mn":0},{"k":"c275","n":"4th Date","t":"date","fl":24,"d":6,"g":"Cumulative Yield","b":"8 · Harvest (75–150 DAT)"},{"k":"c276","n":"4th Harvest","t":"number","fl":24,"d":24,"u":"kg/plant","g":"Cumulative Yield","b":"8 · Harvest (75–150 DAT)","mn":0},{"k":"c277","n":"5th Date","t":"date","fl":12,"d":3,"g":"Cumulative Yield","b":"8 · Harvest (75–150 DAT)"},{"k":"c278","n":"5th Harvest","t":"number","fl":12,"d":12,"u":"kg/plant","g":"Cumulative Yield","b":"8 · Harvest (75–150 DAT)","mn":0},{"k":"c279","n":"75–150 DAT Plant Health","t":"date","fl":102,"d":8,"b":"9 · Plant Health (75–150 DAT)"},{"k":"c280","n":"W1 Date","t":"date","fl":102,"d":27,"g":"Pest/Disease Status 0–70 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)"},{"k":"c281","n":"W1","t":"number","fl":102,"d":4,"g":"Pest/Disease Status 0–70 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)","mn":0},{"k":"c282","n":"W2 Date","t":"date","fl":93,"d":24,"g":"Pest/Disease Status 0–70 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)"},{"k":"c283","n":"W2","t":"number","fl":93,"d":4,"g":"Pest/Disease Status 0–70 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)","mn":0},{"k":"c284","n":"W3 Date","t":"date","fl":93,"d":24,"g":"Pest/Disease Status 0–70 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)"},{"k":"c285","n":"W3","t":"number","fl":93,"d":4,"g":"Pest/Disease Status 0–70 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)","mn":0},{"k":"c286","n":"W4 Date","t":"date","fl":82,"d":21,"g":"Pest/Disease Status 0–70 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)"},{"k":"c287","n":"W4","t":"number","fl":82,"d":4,"g":"Pest/Disease Status 0–70 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)","mn":0},{"k":"c288","n":"W5 Date","t":"date","fl":82,"d":21,"g":"Pest/Disease Status 0–70 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)"},{"k":"c289","n":"W5","t":"number","fl":82,"d":8,"g":"Pest/Disease Status 0–70 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)","mn":0},{"k":"c290","n":"W6 Date","t":"date","fl":74,"d":19,"g":"Pest/Disease Status 0–70 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)"},{"k":"c291","n":"W6","t":"number","fl":74,"d":8,"g":"Pest/Disease Status 0–70 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)","mn":0},{"k":"c292","n":"W7 Date","t":"date","fl":74,"d":19,"g":"Pest/Disease Status 0–70 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)"},{"k":"c293","n":"W7","t":"number","fl":74,"d":8,"g":"Pest/Disease Status 0–70 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)","mn":0},{"k":"c294","n":"W8 Date","t":"date","fl":66,"d":17,"g":"Pest/Disease Status 0–70 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)"},{"k":"c295","n":"W8","t":"number","fl":66,"d":8,"g":"Pest/Disease Status 0–70 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)","mn":0},{"k":"c296","n":"W9 Date","t":"date","fl":60,"d":15,"g":"Pest/Disease Status 0–70 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)"},{"k":"c297","n":"W9","t":"number","fl":60,"d":8,"g":"Pest/Disease Status 0–70 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)","mn":0},{"k":"c298","n":"W10 Date","t":"date","fl":48,"d":12,"g":"Pest/Disease Status 0–70 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)"},{"k":"c299","n":"W10","t":"number","fl":48,"d":8,"g":"Pest/Disease Status 0–70 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)","mn":0},{"k":"c300","n":"W11 Date","t":"date","fl":48,"d":12,"g":"Pest/Disease Status 0–150 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)"},{"k":"c301","n":"W11","t":"number","fl":48,"d":8,"g":"Pest/Disease Status 0–150 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)","mn":0},{"k":"c302","n":"W12 Date","t":"date","fl":48,"d":12,"g":"Pest/Disease Status 0–150 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)"},{"k":"c303","n":"W12","t":"number","fl":48,"d":8,"g":"Pest/Disease Status 0–150 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)","mn":0},{"k":"c304","n":"W13 Date","t":"date","fl":36,"d":9,"g":"Pest/Disease Status 0–150 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)"},{"k":"c305","n":"W13","t":"number","fl":36,"d":8,"g":"Pest/Disease Status 0–150 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)","mn":0},{"k":"c306","n":"W14 Date","t":"date","fl":36,"d":9,"g":"Pest/Disease Status 0–150 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)"},{"k":"c307","n":"W14","t":"number","fl":36,"d":4,"g":"Pest/Disease Status 0–150 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)","mn":0},{"k":"c308","n":"W15 Date","t":"date","fl":36,"d":9,"g":"Pest/Disease Status 0–150 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)"},{"k":"c309","n":"W15","t":"number","fl":36,"d":4,"g":"Pest/Disease Status 0–150 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)","mn":0},{"k":"c310","n":"W16 Date","t":"date","fl":24,"d":6,"g":"Pest/Disease Status 0–150 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)"},{"k":"c311","n":"W16","t":"number","fl":24,"d":4,"g":"Pest/Disease Status 0–150 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)","mn":0},{"k":"c312","n":"W17 Date","t":"date","fl":24,"d":6,"g":"Pest/Disease Status 0–150 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)"},{"k":"c313","n":"W17","t":"number","fl":24,"d":4,"g":"Pest/Disease Status 0–150 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)","mn":0},{"k":"c314","n":"W18 Date","t":"date","fl":24,"d":6,"g":"Pest/Disease Status 0–150 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)"},{"k":"c315","n":"W18","t":"number","fl":24,"d":4,"g":"Pest/Disease Status 0–150 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)","mn":0},{"k":"c316","n":"W19 Date","t":"date","fl":12,"d":3,"g":"Pest/Disease Status 0–150 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)"},{"k":"c317","n":"W19","t":"number","fl":12,"d":4,"g":"Pest/Disease Status 0–150 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)","mn":0},{"k":"c318","n":"W20 Date","t":"date","fl":12,"d":3,"g":"Pest/Disease Status 0–150 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)"},{"k":"c319","n":"W20","t":"number","fl":12,"d":4,"g":"Pest/Disease Status 0–150 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)","mn":0},{"k":"c320","n":"W21 Date","t":"date","fl":12,"d":3,"g":"Pest/Disease Status 0–150 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)"},{"k":"c321","n":"W21","t":"number","fl":12,"d":4,"g":"Pest/Disease Status 0–150 DAT (No. affected)","b":"9 · Plant Health (75–150 DAT)","mn":0},{"k":"c322","n":"End of Cycles","t":"date","fl":12,"d":3,"b":"10 · End of Cycles"},{"k":"c71","n":"Total plant","t":"number","fl":12,"d":11,"g":"Cumulative Yield","b":"10 · End of Cycles","mn":0},{"k":"c323","n":"1st Date","t":"date","fl":12,"d":3,"g":"Cumulative Yield","b":"10 · End of Cycles"},{"k":"c324","n":"1st Harvest","t":"number","fl":12,"d":12,"u":"kg/plant","g":"Cumulative Yield","b":"10 · End of Cycles","mn":0},{"k":"c325","n":"2nd Date","t":"date","fl":12,"d":3,"g":"Cumulative Yield","b":"10 · End of Cycles"},{"k":"c326","n":"2nd Harvest","t":"number","fl":12,"d":12,"u":"kg/plant","g":"Cumulative Yield","b":"10 · End of Cycles","mn":0},{"k":"c327","n":"3rd Date","t":"date","fl":12,"d":3,"g":"Cumulative Yield","b":"10 · End of Cycles"},{"k":"c328","n":"3rd Harvest","t":"number","fl":12,"d":11,"u":"kg/plant","g":"Cumulative Yield","b":"10 · End of Cycles","mn":0},{"k":"c329","n":"4th Date","t":"date","fl":12,"d":3,"g":"Cumulative Yield","b":"10 · End of Cycles"},{"k":"c330","n":"4th Harvest","t":"number","fl":12,"d":12,"u":"kg/plant","g":"Cumulative Yield","b":"10 · End of Cycles","mn":0},{"k":"c331","n":"5th Date","t":"date","fl":12,"d":3,"g":"Cumulative Yield","b":"10 · End of Cycles"},{"k":"c332","n":"5th Harvest","t":"number","fl":12,"d":12,"u":"kg/plant","g":"Cumulative Yield","b":"10 · End of Cycles","mn":0},{"k":"c333","n":"Notes","t":"text","fl":12,"d":1,"al":["Outside","Other › Outside"]}]},{"id":12,"title":"Planting Date","heading":"QA/QC","about":"Each zone's planting date and expected harvest window (75–150 days after transplant).","key":"planting-date","rows":0,"imports":0,"google":null,"cols":[{"k":"c6","n":"ID","t":"number","fl":0,"d":0,"al":["Id","No","No."],"a":1},{"k":"c1","n":"Zone","t":"link","fl":0,"d":0,"s":"'Zones'[Plot]","r":1,"lm":0,"lu":0},{"k":"c2","n":"Planting date","t":"date","fl":0,"d":0,"r":1},{"k":"c3","n":"Harvest from","t":"formula","fl":0,"d":0,"f":"=IF([Planting date]=\"\",\"\",[Planting date]+75)"},{"k":"c4","n":"Harvest to","t":"formula","fl":0,"d":0,"f":"=IF([Planting date]=\"\",\"\",[Planting date]+150)"},{"k":"c5","n":"Note","t":"text","fl":0,"d":0}]},{"id":13,"title":"Inventory Management","heading":"Inventory","about":"The stock in the greenhouse: stock in and stock out by quantity.","key":"inventory","rows":0,"imports":0,"google":null,"cols":[{"k":"c7","n":"ID","t":"number","fl":0,"d":0,"al":["Id","No","No."],"a":1},{"k":"c1","n":"Date","t":"date","fl":0,"d":0},{"k":"c2","n":"Item","t":"text","fl":0,"d":0,"r":1},{"k":"c3","n":"Stock in","t":"number","fl":0,"d":0},{"k":"c4","n":"Stock out","t":"number","fl":0,"d":0},{"k":"c5","n":"Unit","t":"text","fl":0,"d":0},{"k":"c6","n":"Note","t":"text","fl":0,"d":0}]},{"id":14,"title":"Finance & Accounting","heading":"Operational","about":"The project's income and costs: purchases, sales and the accounts behind them.","key":"finance","rows":0,"imports":0,"google":null,"cols":[{"k":"c7","n":"ID","t":"number","fl":0,"d":0,"al":["Id","No","No."],"a":1},{"k":"c1","n":"Date","t":"date","fl":0,"d":0},{"k":"c2","n":"Description","t":"text","fl":0,"d":0,"r":1},{"k":"c3","n":"Category","t":"text","fl":0,"d":0},{"k":"c4","n":"Income","t":"number","fl":0,"d":0},{"k":"c5","n":"Cost","t":"number","fl":0,"d":0},{"k":"c6","n":"Note","t":"text","fl":0,"d":0}]}]};
+
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const fmt = n => Number(n).toLocaleString('en-US');
+const day = s => { const d = new Date(String(s).replace(' ', 'T') + 'Z'); return isNaN(d) ? s : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }); };
+const clamp = (lo, v, hi) => Math.max(lo, Math.min(hi, v));
+const $ = id => document.getElementById(id);
+
+/* ---------- The 7 SQLite tables (src-tauri/src/db/mod.rs, schema version 6) ---------- */
+const ST = {
+  macs: { what: 'A farm (MAC). Everything else belongs to one.', v: 1, cols: [
+    ['mac_id', 'int', { pk: 1 }, 'Id, counted up automatically.'],
+    ['mac_uuid', 'text', { uq: 1, nn: 1 }, 'Unique id that travels in a .ukmac file.'],
+    ['mac_name', 'text', { nn: 1 }, 'The farm\'s name.'],
+    ['mac_code', 'text', { uq: 1, nn: 1 }, 'Short code such as MAC-001. Unique, whatever the case.'],
+    ['mac_location', 'text', {}, 'Where the farm is. Left out of .ukmac files.'],
+    ['latitude', 'real', {}, 'Map position.'],
+    ['longitude', 'real', {}, 'Map position.'],
+    ['start_date', 'text', {}, 'Optional.'],
+    ['end_date', 'text', {}, 'Optional.'],
+    ['crop', 'text', { nn: 1, def: "'chili'" }, 'chili, the only crop in this app.'],
+    ['note', 'text', {}, 'Optional.'],
+    ['created_at', 'text', { nn: 1, def: 'now' }, ''],
+    ['updated_at', 'text', { nn: 1, def: 'now' }, ''],
+  ], idx: [] },
+  sheets: { what: 'One row per farm table: Zones, Harvest, QA/QC Management… Its columns JSON is that table\'s schema.', v: 1, cols: [
+    ['sheet_id', 'int', { pk: 1 }, 'Id, counted up automatically.'],
+    ['mac_id', 'int', { fk: 'macs', nn: 1 }, 'The MAC it belongs to.'],
+    ['title', 'text', { nn: 1 }, 'Unique within its MAC, whatever the case.'],
+    ['heading', 'text', { nn: 1, def: "'My tables'" }, 'The sidebar group: Setup, Nursery, Planting, QA/QC, Inventory, Operational.'],
+    ['icon', 'text', {}, 'Decoration.'],
+    ['about', 'text', { nn: 1, def: "''" }, 'The note under the table\'s name.'],
+    ['template_key', 'text', {}, 'Which built-in template it came from (zones, harvest, qa-qc-management…). Null for a table of your own.'],
+    ['columns', 'json', { nn: 1, def: "'[]'", hot: 1, shape: '[ { "key": "c2", "name": "Plot", "type": "text", "required": true },\n  { "key": "c1", "name": "Zone plot", "type": "link", "source": "\'Zones\'[Plot]" }, … ]\n\ntype: text, number, percentage, date, choice, yesno, link, formula\nalso: unit, group, box, options, formula, source, required, width, note, aliases, min, max, auto' }, 'The table\'s column list. This is the farm table\'s schema; a column here is not a SQL column.'],
+    ['next_key', 'int', { nn: 1, def: '1' }, 'The next column key number (c1, c2…). Keys are never used twice, so a renamed or moved column keeps its cells.'],
+    ['display_order', 'int', { nn: 1, def: '0' }, 'Order in the sidebar.'],
+    ['created_at', 'text', { nn: 1, def: 'now' }, ''],
+    ['updated_at', 'text', { nn: 1, def: 'now' }, ''],
+    ['dashboard', 'json', { v: 2, shape: '{ "kpis": [ … ], "summaries": [ … ] }' }, 'Its KPI cards, charts and summaries. Null means the suggested dashboard.'],
+  ], idx: ['ux_sheets_mac_title (mac_id, title) · unique, whatever the case'] },
+  sheet_rows: { what: 'The records. One row per record of a farm table, its cells in one JSON object.', v: 1, cols: [
+    ['row_id', 'int', { pk: 1 }, 'Id, counted up automatically.'],
+    ['sheet_id', 'int', { fk: 'sheets', nn: 1 }, 'The farm table it is a record of.'],
+    ['position', 'real', { nn: 1 }, 'A decimal, so a row can go between two others without renumbering.'],
+    ['data', 'json', { nn: 1, def: "'{}'", hot: 1, shape: '{ "c1": "A", "c2": "A61", "c8": "Active" }' }, 'The row\'s cells, keyed by column key.'],
+    ['import_id', 'int', { fk: 'imports' }, 'The read that brought it. Null if typed by hand.'],
+    ['created_at', 'text', { nn: 1, def: 'now' }, ''],
+    ['updated_at', 'text', { nn: 1, def: 'now' }, ''],
+  ], idx: ['ix_sheet_rows_sheet (sheet_id, position)', 'ix_sheet_rows_import (import_id)'] },
+  imports: { what: 'One row per read of an Excel file or a Google tab, so a read can be undone.', v: 1, cols: [
+    ['import_id', 'int', { pk: 1 }, 'Id, counted up automatically.'],
+    ['sheet_id', 'int', { fk: 'sheets', nn: 1 }, 'The farm table it was read into.'],
+    ['file_name', 'text', { nn: 1 }, 'An Excel file\'s name, or Google Sheets · sheet › tab.'],
+    ['mode', 'text', { nn: 1, def: "'append'" }, 'append (after the rows there) or replace (the rows there out).'],
+    ['row_count', 'int', { nn: 1, def: '0' }, 'How many rows it brought.'],
+    ['imported_at', 'text', { nn: 1, def: 'now' }, ''],
+  ], idx: [] },
+  google_links: { what: 'The Google Sheet tab a farm table is kept in step with. One per table at most.', v: 3, cols: [
+    ['link_id', 'int', { pk: 1 }, 'Id, counted up automatically.'],
+    ['sheet_id', 'int', { fk: 'sheets', uq: 1, nn: 1 }, 'The farm table. Unique, so a table has one link at most.'],
+    ['spreadsheet_id', 'text', { nn: 1 }, 'Which Google Sheet.'],
+    ['spreadsheet_title', 'text', { nn: 1 }, 'Its name, as shown in the app.'],
+    ['tab_title', 'text', { nn: 1 }, 'Which tab of it.'],
+    ['header_map', 'json', { nn: 1, def: "'{}'", shape: '{ "<tab header>": "<column key>", "<header left out>": "" }' }, 'The tab\'s header names matched to this table\'s column keys.'],
+    ['last_synced_at', 'text', {}, 'When it was last read (the top bar\'s "read 11 min ago").'],
+    ['last_row_count', 'int', { nn: 1, def: '0' }, 'How many rows that read brought.'],
+    ['created_at', 'text', { nn: 1, def: 'now' }, ''],
+    ['layout', 'json', { v: 4, shape: '{ "headerFrom": 1, "headerTo": 2, "dataFrom": 3 }' }, 'Which worksheet rows hold the headers and where the data starts, when someone set it. Null: found automatically.'],
+    ['origin', 'text', { v: 6 }, 'Null: read from a sheet that already existed. \'app\': a sheet this app made, which it writes and never reads.'],
+  ], idx: [] },
+  mac_access: { what: 'Which Google accounts may open a MAC. The app shows a signed-in account only the MACs listed for it. A lock inside the app, not encryption.', v: 5, cols: [
+    ['mac_id', 'int', { pk: 1, fk: 'macs', nn: 1 }, 'The MAC.'],
+    ['email', 'text', { pk: 1, nn: 1 }, 'A Google account.'],
+    ['granted_at', 'text', { nn: 1, def: 'now' }, ''],
+  ], idx: ['primary key (mac_id, email)', 'ix_mac_access_email (email)'] },
+  settings: { what: 'Loose key and value: ID counters, the last Google source, view choices. No foreign keys; some keys carry a sheet id in their name.', v: 1, cols: [
+    ['key', 'text', { pk: 1 }, 'The name. See the key patterns under "Outside the foreign keys".'],
+    ['value', 'text', { nn: 1 }, 'Text, or JSON written as text.'],
+  ], idx: [] },
+};
+/* Foreign keys: from child.column to parent.column. */
+const SE = [
+  { from: 'sheets', fc: 'mac_id', to: 'macs', tc: 'mac_id', del: 'cascade', a: 'many', b: 'one' },
+  { from: 'mac_access', fc: 'mac_id', to: 'macs', tc: 'mac_id', del: 'cascade', a: 'many', b: 'one' },
+  { from: 'sheet_rows', fc: 'sheet_id', to: 'sheets', tc: 'sheet_id', del: 'cascade', a: 'many', b: 'one' },
+  { from: 'imports', fc: 'sheet_id', to: 'sheets', tc: 'sheet_id', del: 'cascade', a: 'many', b: 'one' },
+  { from: 'google_links', fc: 'sheet_id', to: 'sheets', tc: 'sheet_id', del: 'cascade', a: 'zero1', b: 'one' },
+  { from: 'sheet_rows', fc: 'import_id', to: 'imports', tc: 'import_id', del: 'set null', a: 'many', b: 'zero1' },
+  { from: 'settings', fc: 'key', to: 'sheets', tc: 'sheet_id', del: 'none', soft: true },
+];
+const S_COLS = [['macs'], ['sheets', 'settings', 'mac_access'], ['sheet_rows', 'imports', 'google_links']];
+
+/* ---------- QA/QC on the map: a table per stage ---------- */
+/* In the app QA/QC Management is one table: one row in sheets, read from one Google tab. The farm map draws each of its
+   stages as a table of its own, keeping the record's Zone, ID and Date. D.tables stays as stored: the counts use it. */
+const QA = D.tables.find(t => t.key === 'qa-qc-management');
+const STAGE_CAP = 10;
+function stageTables(q) {
+  const keep = q.cols.filter(c => !c.b && ['ID', 'Date', 'Zone'].includes(c.n));
+  const notes = q.cols.filter(c => !c.b && !keep.includes(c));
+  const boxes = [...new Set(q.cols.filter(c => c.b).map(c => c.b))];
+  return boxes.map((b, i) => {
+    // The record's Notes close the sheet's row, after the last stage.
+    const own = q.cols.filter(c => c.b === b).concat(i === boxes.length - 1 ? notes : []);
+    const rows = Math.max(0, ...own.filter(c => c.t !== 'formula').map(c => c.fl || 0));
+    const fit = c => {
+      const x = { ...c, fl: Math.min(c.fl || 0, rows), d: Math.min(c.d || 0, rows) };
+      if (c.t === 'link') { x.lm = Math.min(c.lm || 0, rows); x.lu = Math.min(c.lu || 0, rows - x.lm); }
+      return x;
+    };
+    const m = /^(\d+) · (.+?)(?: \((.+)\))?$/.exec(b) || [];
+    const n = m[1] ? Number(m[1]) : i + 1, name = m[2] || b, when = m[3];
+    return { ...q, title: `Stage ${n} · ${name}`, rows, stage: n, stages: boxes.length, cols: [...keep.map(fit), ...own],
+      about: `Stage ${n} of the ${boxes.length}-stage QC form${when ? ', at ' + when : ''}. ${fmt(rows)} of the ${fmt(q.rows)} QA/QC records have values in this stage. In the app all ${boxes.length} stages are one table, ${q.title} (${q.cols.length} columns). This map draws each stage as a table of its own, with the record's Zone, ID and Date.` };
+  });
+}
+const MAP_TABLES = D.tables.flatMap(t => (t === QA ? stageTables(t) : [t]));
+const STAGES = MAP_TABLES.filter(t => t.stage);
+
+/* ---------- The farm tables: links and lookups read from the column JSON ---------- */
+const FT = Object.fromEntries([...D.tables, ...MAP_TABLES].map(t => [t.title, t]));
+function edgesOf(tables) {
+  const out = [];
+  for (const t of tables) for (const c of t.cols) {
+    let m;
+    if (c.t === 'link' && c.s && (m = /^'(.+)'\[(.+)\]$/.exec(c.s))) out.push({ from: t.title, col: c, to: m[1], tc: m[2], kind: 'link' });
+    else if (c.t === 'formula' && c.f && (m = /LOOKUP\('([^']+)'\[([^\]]+)\]/.exec(c.f))) out.push({ from: t.title, col: c, to: m[1], tc: m[2], kind: 'lookup' });
+  }
+  return out;
+}
+/* The map's links (a stage table's Zone each), and the stored tables' links for the counts. */
+const FE = edgesOf(MAP_TABLES);
+const HUBS = [...new Set(FE.map(e => e.to))].filter(h => FT[h]).sort((a, b) => FE.filter(e => e.to === a).length - FE.filter(e => e.to === b).length);
+const linkCols = edgesOf(D.tables).filter(e => e.kind === 'link');
+const linkValues = linkCols.reduce((s, e) => s + (e.col.lm || 0) + (e.col.lu || 0), 0);
+const linkBroken = linkCols.reduce((s, e) => s + (e.col.lu || 0), 0);
+const totalCols = D.tables.reduce((s, t) => s + t.cols.length, 0);
+const fromGoogle = D.tables.filter(t => t.google).length;
+const emptyTables = D.tables.filter(t => !t.rows);
+
+/* ---------- Drawing ---------- */
+const HEAD = 40, ROW = 24, FOOT = 26;
+const cardH = (rows, foot) => 2 + HEAD + rows * ROW + (foot ? FOOT : 0);
+const portY = (card, row) => card.y + 1 + HEAD + row * ROW + ROW / 2;
+
+function endMark(x, y, s, kind) {
+  if (kind === 'many') return `<path d="M${x + s * 12},${y} L${x},${y - 5} M${x + s * 12},${y} L${x},${y + 5}"/>`;
+  if (kind === 'one') return `<path d="M${x + s * 7},${y - 5} V${y + 5}"/>`;
+  if (kind === 'zero1') return `<path d="M${x + s * 6},${y - 5} V${y + 5}"/><circle cx="${x + s * 13}" cy="${y}" r="3.2"/>`;
+  return '';
+}
+/* An edge between two columns of cards: a short straight stub at each end, a curve between. */
+function across(a, ar, b, br, endA, endB) {
+  const right = a.x < b.x;
+  const ax = right ? a.x + a.w : a.x, bx = right ? b.x : b.x + b.w;
+  const ay = portY(a, ar), by = portY(b, br), s = right ? 1 : -1, stub = 16;
+  const x1 = ax + s * stub, x2 = bx - s * stub, mx = (x1 + x2) / 2;
+  return `<path class="ln" d="M${ax},${ay} H${x1} C${mx},${ay} ${mx},${by} ${x2},${by} H${bx}"/>` + endMark(ax, ay, s, endA) + endMark(bx, by, -s, endB);
+}
+
+function storageModel(W) {
+  const mL = 14, mR = 46, minGap = 80;
+  const cw = clamp(228, (W - mL - mR - 2 * minGap) / 3, 262);
+  const gap = (W - mL - mR - 3 * cw) / 2;
+  const xs = [mL, mL + cw + gap, mL + 2 * (cw + gap)];
+  const cards = {};
+  let H = 0;
+  S_COLS.forEach((ids, ci) => {
+    let y = 20;
+    ids.forEach(id => {
+      if (id === 'settings') y += 18;
+      const t = ST[id];
+      cards[id] = { id, x: xs[ci], y, w: cw, h: cardH(t.cols.length, false) };
+      y += cards[id].h + 26;
+    });
+    H = Math.max(H, y - 26 + 20);
+  });
+  const rowOf = (id, col) => ST[id].cols.findIndex(c => c[0] === col);
+  let svg = '';
+  for (const e of SE) {
+    const a = cards[e.from], b = cards[e.to];
+    let inner;
+    if (e.soft) {
+      const cx = a.x + a.w / 2, y1 = a.y, y2 = b.y + b.h;
+      inner = `<path class="ln" d="M${cx},${y1} V${y2 + 7}"/><path class="head" d="M${cx},${y2 + 1} l-4.5,8 h9 z"/>` +
+        `<text x="${cx - 9}" y="${(y1 + y2) / 2 - 2}" text-anchor="end">a sheet id in the key</text><text x="${cx - 9}" y="${(y1 + y2) / 2 + 11}" text-anchor="end">no foreign key</text>`;
+    } else if (a.x === b.x) {
+      const x = a.x + a.w, ya = portY(a, rowOf(e.from, e.fc)), yb = portY(b, rowOf(e.to, e.tc)), x2 = x + 28, r = 8, d = Math.sign(yb - ya);
+      inner = `<path class="ln" d="M${x},${ya} H${x2 - r} Q${x2},${ya} ${x2},${ya + d * r} V${yb - d * r} Q${x2},${yb} ${x2 - r},${yb} H${x}"/>` + endMark(x, ya, 1, e.a) + endMark(x, yb, 1, e.b) +
+        `<text transform="translate(${x2 + 13},${(ya + yb) / 2}) rotate(-90)" text-anchor="middle">${esc(e.del)}</text>`;
+    } else {
+      inner = across(a, rowOf(e.from, e.fc), b, rowOf(e.to, e.tc), e.a, e.b);
+    }
+    svg += `<g class="e${e.soft ? ' soft' : ''}" data-a="${e.from}" data-b="${e.to}">${inner}</g>`;
+  }
+  const scen = SCEN[scenario];
+  const list = Object.values(cards).map(c => {
+    const t = ST[c.id], st = scen.states[c.id];
+    const tag = st === 'bad' ? '<span class="tag bad">all removed</span>' : st === 'some' ? '<span class="tag some">some rows removed</span>' : st === 'stay' ? '<span class="tag stay">keys left behind</span>' : `<span class="ct">${fmt(D.counts[c.id])} ${D.counts[c.id] === 1 ? 'row' : 'rows'}</span>`;
+    const rows = t.cols.map(([name, type, f]) =>
+      `<div class="rw"><span class="kb">${f.pk ? '<i class="pk">PK</i>' : ''}${f.fk ? '<i class="fk">FK</i>' : ''}${f.uq && !f.pk ? '<i class="uq">UQ</i>' : ''}</span>` +
+      `<span class="cn${f.nn || f.pk ? '' : ' nul'}">${name}${f.v ? `<sup>v${f.v}</sup>` : ''}</span><span class="ty${f.hot ? ' hot' : ''}">${type}</span></div>`);
+    return { ...c, cls: (st ? 'st-' + st : scenario !== 'none' ? 'st-off' : ''), aria: `${c.id}, ${fmt(D.counts[c.id])} rows, ${t.cols.length} columns`,
+      head: `<div class="hd"><span class="nm">${c.id}</span>${tag}</div>`, rows, foot: '' };
+  });
+  const m = cards.macs;
+  const legend = `<ul class="legend" style="left:${m.x + 4}px;top:${m.y + m.h + 30}px;width:${cw - 8}px">
+    <li><span class="kb"><i class="pk">PK</i><i class="fk" style="box-shadow:inset 0 0 0 1px var(--text)">FK</i></span><span><b>Primary key</b> and <b>foreign key</b>. UQ is unique.</span></li>
+    <li><svg viewBox="0 0 46 14"><g class="e"><path d="M0,7 H46"/><path d="M34,7 L46,2 M34,7 L46,12"/></g></svg><span><b>Many</b> rows on this end</span></li>
+    <li><svg viewBox="0 0 46 14"><g class="e"><path d="M0,7 H46"/><path d="M39,2 V12"/></g></svg><span>Exactly <b>one</b> row on this end</span></li>
+    <li><svg viewBox="0 0 46 14"><g class="e"><path d="M0,7 H46"/><path d="M40,2 V12"/><circle cx="33" cy="7" r="3.2"/></g></svg><span><b>None or one</b></span></li>
+    <li><svg viewBox="0 0 46 14"><g class="e"><path d="M0,7 H46"/></g></svg><span>Deleting the parent deletes these rows too, unless the line says <b>set null</b></span></li>
+    <li><svg viewBox="0 0 46 14"><g class="e soft"><path class="ln" d="M0,7 H46"/></g></svg><span>Kept in step by the app, not by SQLite</span></li>
+    <li><span class="sw">json</span><span>The two columns that hold the farm tables</span></li>
+    <li><span style="font:11.5px var(--mono)">name</span><span>A lighter name may be empty. <b>v2</b>: added in that schema version</span></li>
+  </ul>`;
+  return { W, H, cards: list, svg, extra: legend };
+}
+
+/* A column's type in a word, for the cards. */
+const SHORT = { text: 'text', number: 'num', percentage: '%', date: 'date', choice: 'pick', yesno: 'y/n', link: 'link', formula: 'ƒ' };
+const CAP = 16;
+const restH = (n, cap = CAP) => (n ? Math.min(n, cap) * ROW + 1 : 0);
+
+function farmModel(W) {
+  const m = 14, hubW = clamp(204, W * 0.23, 250), minGap = 104;
+  const cw = clamp(214, (W - 2 * m - hubW - 2 * minGap) / 2, 320);
+  const xL = m, xR = W - m - cw, xC = (W - hubW) / 2;
+  const rowsOf = t => FE.filter(e => e.from === t.title);
+  const restOf = t => t.cols.filter(c => !rowsOf(t).some(e => e.col === c));
+  const hubRank = t => { const r = rowsOf(t).map(e => HUBS.indexOf(e.to)); return r.length ? Math.min(...r) : 99; };
+  const byHub = list => list.sort((a, b) => hubRank(a) - hubRank(b));
+  const sides = MAP_TABLES.filter(t => !HUBS.includes(t.title) && !t.stage);
+  const planting = byHub(sides.filter(t => t.heading === 'Planting')), others = byHub(sides.filter(t => t.heading !== 'Planting'));
+  // QA/QC's stages take the left side, in stage order, under their label; every other table goes on the right, Planting first.
+  const left = STAGES.length ? STAGES : others, right = STAGES.length ? [...planting, ...others] : planting;
+  const top = STAGES.length ? 54 : 20;
+  const cards = {};
+  let H = 0, alone = null;
+  const stack = (list, x, y0) => {
+    let y = y0, wasLinked = true;
+    for (const t of list) {
+      const n = rowsOf(t).length, cap = t.stage ? STAGE_CAP : CAP;
+      if (!n && wasLinked && y > y0) { y += 30; alone = { x, y }; }
+      wasLinked = n > 0;
+      cards[t.title] = { id: t.title, x, y, w: cw, cap, h: cardH(n, true) + restH(restOf(t).length, cap) };
+      y += cards[t.title].h + 14;
+    }
+    H = Math.max(H, y - 14 + 20);
+    return y - 14;
+  };
+  const leftEnd = stack(left, xL, top);
+  stack(right, xR, 20);
+  const hubRows = {};
+  let hy = 20;
+  HUBS.forEach((h, i) => {
+    const seen = [...new Set(FE.filter(e => e.to === h).map(e => e.tc))];
+    seen.sort((a, b) => FE.filter(e => e.to === h && e.tc === b).length - FE.filter(e => e.to === h && e.tc === a).length);
+    hubRows[h] = seen;
+    if (i > 0) hy = Math.max(hy, i === HUBS.length - 1 ? Math.round(H * 0.4) : hy);
+    cards[h] = { id: h, x: xC, y: hy, w: hubW, h: cardH(seen.length, true) + restH(FT[h].cols.filter(c => !seen.includes(c.n)).length), hub: true };
+    hy += cards[h].h + 40;
+  });
+  H = Math.max(H, hy);
+  let svg = STAGES.length ? `<rect class="grp" x="${xL - 7}" y="20" width="${cw + 14}" height="${leftEnd + 8 - 20}" rx="14"/>` +
+    `<text class="grp-l" x="${xL + 4}" y="41">${esc(QA.title)}, by stage</text>` : '';
+  for (const e of FE) {
+    const a = cards[e.from], b = cards[e.to];
+    if (!a || !b) continue;
+    const ar = rowsOf(FT[e.from]).indexOf(e), br = hubRows[e.to].indexOf(e.tc);
+    svg += `<g class="e${e.kind === 'lookup' ? ' soft' : ''}" data-a="${esc(e.from)}" data-b="${esc(e.to)}">${across(a, ar, b, br, e.kind === 'link' ? 'many' : '', e.kind === 'link' ? 'one' : '')}</g>`;
+  }
+  if (alone) svg += `<text x="${alone.x + 2}" y="${alone.y - 10}">Stand alone: no link column</text>`;
+  const list = Object.values(cards).map(c => {
+    const t = FT[c.id];
+    let rows;
+    if (c.hub) {
+      rows = hubRows[c.id].map(tc => {
+        const l = FE.filter(e => e.to === c.id && e.tc === tc && e.kind === 'link').length, k = FE.filter(e => e.to === c.id && e.tc === tc && e.kind === 'lookup').length;
+        const say = [l ? `${l} ${l === 1 ? 'link' : 'links'}` : '', k ? `${k} ${k === 1 ? 'lookup' : 'lookups'}` : ''].filter(Boolean).join(', ');
+        return `<div class="rw"><span class="cn">${esc(tc)}</span><span class="to">${say}</span></div>`;
+      });
+    } else {
+      rows = rowsOf(t).map(e => `<div class="rw"><span class="mk">${e.kind === 'link' ? 'link' : 'ƒ'}</span><span class="cn">${esc(e.col.n)}</span><span class="to">→ ${esc(e.tc)}</span></div>`);
+    }
+    const rest = c.hub ? t.cols.filter(x => !hubRows[c.id].includes(x.n)) : restOf(t);
+    if (rest.length) rows.push(`<div class="more" style="max-height:${(c.cap || CAP) * ROW + 1}px">${rest.map(x => `<div class="rw" title="${esc(x.n + ' · ' + colMeta(x))}"><span class="mk">${esc(SHORT[x.t] || x.t)}</span><span class="cn">${esc(x.n)}</span><span class="to">${esc(x.u || x.g || '')}</span></div>`).join('')}</div>`);
+    const src = t.google ? ` · tab ${t.google.tab}` : '';
+    return { ...c, cls: t.rows ? '' : 'empty', aria: `${t.title}, ${fmt(t.rows)} rows, ${t.cols.length} columns`,
+      head: `<div class="hd"><span class="nm">${esc(t.title)}</span>${t.rows ? `<span class="ct">${fmt(t.rows)} rows</span>` : '<span class="pill quiet">no rows</span>'}</div>`,
+      rows, foot: `<div class="ft"><span>${esc(t.heading)} · ${t.cols.length} columns${esc(src)}</span></div>` };
+  });
+  const last = cards[HUBS[HUBS.length - 1]];
+  const legend = last ? `<ul class="legend" style="left:${last.x + 2}px;top:${last.y + last.h + 34}px;width:${hubW - 4}px">
+    <li><svg viewBox="0 0 46 14"><g class="e"><path d="M12,7 H46"/><path d="M12,7 L0,2 M12,7 L0,12"/><path d="M40,2 V12"/></g></svg><span><b>Link column</b>: many rows pick one value from that column</span></li>
+    <li><svg viewBox="0 0 46 14"><g class="e soft"><path class="ln" d="M0,7 H46"/></g></svg><span><b>Lookup formula</b> (ƒ): worked out from the linked row, never stored</span></li>
+    <li><span class="dash"></span><span>A dashed card has no rows yet</span></li>
+    ${STAGES.length ? `<li><span class="zone"></span><span><b>${esc(QA.title)}</b> is one table in the app, drawn here as a table per stage</span></li>` : ''}
+    <li><span class="sw" style="background:var(--fill);color:var(--muted)">num</span><span>Every column, with its type. A long table scrolls inside its card</span></li>
+  </ul>` : '';
+  if (last) H = Math.max(H, last.y + last.h + 34 + 150);
+  return { W, H, cards: list, svg, extra: legend };
+}
+
+function paint(el, model) {
+  el.style.width = model.W + 'px';
+  el.style.height = model.H + 'px';
+  el.innerHTML = `<svg viewBox="0 0 ${model.W} ${model.H}" aria-hidden="true">${model.svg}</svg>` +
+    model.cards.map(c => `<div class="card ${c.cls}" role="button" tabindex="0" data-id="${esc(c.id)}" aria-label="${esc(c.aria)}" style="left:${c.x}px;top:${c.y}px;width:${c.w}px;height:${c.h}px">${c.head}${c.rows.join('')}${c.foot}</div>`).join('') + (model.extra || '');
+}
+
+/* ---------- What a delete removes ---------- */
+const big = D.tables.reduce((a, b) => (b.rows > a.rows ? b : a));
+const SCEN = {
+  none: { label: 'Nothing', states: {}, say: 'Pick an action to see which tables lose rows.' },
+  mac: { label: 'Delete a MAC', states: { macs: 'bad', mac_access: 'bad', sheets: 'bad', sheet_rows: 'bad', imports: 'bad', google_links: 'bad', settings: 'stay' },
+    say: `Deleting ${D.mac.code} removes its ${fmt(D.counts.sheets)} tables, their ${fmt(D.counts.sheet_rows)} rows, ${fmt(D.counts.imports)} import records and ${fmt(D.counts.google_links)} Google links, and its ${fmt(D.counts.mac_access)} access entry. The settings keys that carry a sheet id stay behind.` },
+  table: { label: 'Delete a table', states: { sheets: 'some', sheet_rows: 'some', imports: 'some', google_links: 'some', settings: 'stay' },
+    say: `Deleting ${big.title} removes its one row in sheets, its ${fmt(big.rows)} rows, ${fmt(big.imports)} import records and ${big.google ? 'its Google link' : 'nothing else'}. row-id:${big.id} and sheet.${big.id}.lastGoogleSource stay in settings.` },
+  undo: { label: 'Undo an import', states: { imports: 'some', sheet_rows: 'some' },
+    say: 'The app deletes the rows that carry that import_id, then the import record. The foreign key by itself would only set import_id to null and keep the rows.' },
+  rows: { label: 'Delete rows', states: { sheet_rows: 'some' }, say: 'Only those rows go. Nothing else changes.' },
+};
+let scenario = 'none';
+
+/* ---------- Selection and the inspector ---------- */
+let sel = { layer: 's', id: 'sheets' };
+let colFilter = '';
+const narrow = window.matchMedia('(max-width: 1399.98px)');
+
+function markSelected() {
+  document.querySelectorAll('.card.sel').forEach(c => c.classList.remove('sel'));
+  const cv = sel.layer === 's' ? $('cv-storage') : $('cv-farm');
+  cv.querySelectorAll('.card').forEach(c => { if (c.dataset.id === sel.id) c.classList.add('sel'); });
+  $('pick').value = sel.layer + ':' + sel.id;
+}
+function choose(layer, id, byUser) {
+  if (sel.layer !== layer || sel.id !== id) colFilter = '';
+  sel = { layer, id };
+  markSelected();
+  renderInspector();
+  if (byUser && narrow.matches) { $('insp').classList.add('open'); $('insp').scrollTop = 0; }
+  else if (byUser) $('insp').scrollTop = 0;
+}
+const goBtn = (layer, id, label) => `<button class="go" type="button" data-go="${layer}:${esc(id)}">${esc(label || id)}</button>`;
+
+function renderInspector() {
+  $('insp-body').innerHTML = sel.layer === 's' ? storageDetail(sel.id) : farmDetail(FT[sel.id]);
+  const f = $('colfilter');
+  if (f) f.addEventListener('input', () => { colFilter = f.value; $('farm-cols').innerHTML = farmCols(FT[sel.id], colFilter); });
+}
+
+function storageDetail(id) {
+  const t = ST[id], n = D.counts[id];
+  const out = SE.filter(e => e.from === id), inn = SE.filter(e => e.to === id);
+  const rule = e => e.soft ? 'Not a foreign key: the sheet id is only inside the key text, so these keys stay when a table is deleted.' :
+    e.del === 'cascade' ? `Deleting the ${e.to} row deletes these rows too.` : `Deleting the ${e.to} row sets ${e.fc} to null and keeps the row.`;
+  const live = {
+    macs: `${D.mac.code}, crop ${D.mac.crop}, started ${D.mac.start}.`,
+    sheets: `All ${fmt(n)} come from the chili template. ${D.dashboards ? fmt(D.dashboards) + ' have a dashboard of their own.' : 'None has a dashboard of its own yet, so each shows the suggested one.'}`,
+    sheet_rows: `${D.rowsWithImport === n ? 'Every one of the ' + fmt(n) + ' rows carries an import_id: all came in through a read, none typed by hand.' : fmt(D.rowsWithImport) + ' of ' + fmt(n) + ' rows came in through a read.'}`,
+    imports: D.importModes.map(m => `${fmt(m.c)} ${m.mode}`).join(', ') + '. A Google re-read replaces the table\'s rows and logs one row here.',
+    google_links: `${fmt(n)} tables are linked, all read from "${D.sheetTitle}". ${fmt(D.layouts)} have a set layout.`,
+    mac_access: `${fmt(n)} account may open ${D.mac.code}.`,
+    settings: D.settings.map(s => `${fmt(s.n)} × ${s.pat}`).join(', ') + '.',
+  }[id];
+  return `<div class="eyebrow">SQLite table · since schema version ${t.v}</div>
+    <div class="i-title mono">${id}</div>
+    <p class="i-about">${esc(t.what)}</p>
+    <dl class="facts"><div><dt>Rows now</dt><dd>${fmt(n)}</dd></div><div><dt>Columns</dt><dd>${t.cols.length}</dd></div></dl>
+    <p class="note">${esc(live)}</p>
+    ${out.length ? `<h3>Points to</h3><ul class="rels">${out.map(e => `<li><code>${e.fc}</code> → ${goBtn('s', e.to)}.<code>${e.tc}</code><span class="why">${esc(rule(e))}</span></li>`).join('')}</ul>` : ''}
+    ${inn.length ? `<h3>Pointed to by</h3><ul class="rels">${inn.map(e => `<li>${goBtn('s', e.from)}.<code>${e.fc}</code> → <code>${e.tc}</code><span class="why">${esc(rule(e))}</span></li>`).join('')}</ul>` : ''}
+    ${id === 'sheets' ? `<h3>Its rows are the farm tables</h3><ul class="rels"><li>${D.tables.map(x => goBtn('f', x.title)).join(', ')}</li></ul>` : ''}
+    <div class="colhead"><h3>Columns</h3></div>
+    <ul class="cols">${t.cols.map(([name, type, f, what]) => `<li class="col s"><div><div class="cname">${name}</div>
+      <div class="cmeta">${esc(what)}${f.def ? ` Default ${f.def === 'now' ? 'the time it was written' : '<code>' + esc(f.def) + '</code>'}.` : ''}${f.v ? ` Added in schema version ${f.v}.` : ''}</div>${f.shape ? `<pre class="shape">${esc(f.shape)}</pre>` : ''}</div>
+      <div class="sty">${type}${f.nn || f.pk ? '' : ' · may be empty'}<br><span class="kb">${f.pk ? '<i class="pk">PK</i>' : ''}${f.fk ? '<i class="fk">FK</i>' : ''}${f.uq ? '<i class="uq">UQ</i>' : ''}</span></div></li>`).join('')}</ul>
+    ${t.idx.length ? `<h3>Indexes</h3><ul class="rels">${t.idx.map(i => `<li><code>${esc(i)}</code></li>`).join('')}</ul>` : ''}`;
+}
+
+const TYPE = { yesno: 'yes/no' };
+function colMeta(c) {
+  const bits = [TYPE[c.t] || c.t];
+  if (c.u) bits.push(c.u);
+  if (c.mn !== undefined && c.mx !== undefined) bits.push(`${c.mn} to ${c.mx}`);
+  else if (c.mn !== undefined) bits.push(`at least ${c.mn}`);
+  else if (c.mx !== undefined) bits.push(`at most ${c.mx}`);
+  if (c.o) bits.push(c.o.join(' / '));
+  if (c.a) bits.push('numbered by the app');
+  return bits.join(' · ');
+}
+function fillCell(c, t) {
+  if (c.t === 'formula') return '<div class="fillm">worked out</div>';
+  if (!t.rows) return '<div class="fillm">no rows</div>';
+  return `<div class="fillm" title="${c.fl} of ${t.rows} rows have a value, ${c.d} different"><i style="--w:${Math.round(c.fl / t.rows * 100)}%"></i>${fmt(c.fl)}/${fmt(t.rows)}</div>`;
+}
+function colRow(c, t) {
+  let ref = '';
+  if (c.t === 'link' && c.s) {
+    const total = (c.lm || 0) + (c.lu || 0);
+    const pill = !total ? '<span class="pill quiet">no values yet</span>' : c.lu ? `<span class="pill bad">${fmt(c.lu)} of ${fmt(total)} unmatched</span>` : `<span class="pill ok">${fmt(c.lm)} of ${fmt(total)} match</span>`;
+    ref = `<div class="cmeta">picks from <code>${esc(c.s)}</code> ${pill}</div>`;
+  }
+  return `<li class="col"><span class="ckey">${esc(c.k)}</span><div><div class="cname">${esc(c.n)}${c.r ? ' <span class="pill quiet">required</span>' : ''}</div>
+    <div class="cmeta">${esc(colMeta(c))}${c.al ? ` · also read as ${esc(c.al.join(', '))}` : ''}</div>${ref}${c.f ? `<code class="cf">${esc(c.f)}</code>` : ''}</div>${fillCell(c, t)}</li>`;
+}
+function groupHtml(g, t) {
+  const head = g.k ? `<p class="grp">${esc(g.k)}<span>${g.cols.length}</span></p>` : '';
+  const same = g.cols.every(c => c.t === g.cols[0].t && !c.f && !c.s);
+  if (g.cols.length >= 8 && same) {
+    const fl = g.cols.map(c => c.fl), lo = Math.min(...fl), hi = Math.max(...fl), c0 = g.cols[0];
+    return head + `<div class="chips">${g.cols.map(c => `<span title="${esc(c.k)}">${esc(c.n)}</span>`).join('')}</div>
+      <p class="gsum">${g.cols.length} columns · ${esc(colMeta(c0))} · filled in ${lo === hi ? fmt(lo) : fmt(lo) + ' to ' + fmt(hi)} of ${fmt(t.rows)} rows</p>`;
+  }
+  return head + `<ul class="cols">${g.cols.map(c => colRow(c, t)).join('')}</ul>`;
+}
+function farmCols(t, q) {
+  const ql = q.trim().toLowerCase();
+  const cols = t.cols.filter(c => !ql || [c.n, c.k, c.g, c.b, c.t, c.u].some(v => v && String(v).toLowerCase().includes(ql)));
+  if (!cols.length) return `<p class="none">No column matches "${esc(q)}".</p>`;
+  const boxes = [];
+  for (const c of cols) {
+    const bk = c.b || '';
+    let b = boxes.find(x => x.k === bk);
+    if (!b) boxes.push(b = { k: bk, groups: [], n: 0 });
+    let g = b.groups[b.groups.length - 1];
+    if (!g || g.k !== (c.g || '')) b.groups.push(g = { k: c.g || '', cols: [] });
+    g.cols.push(c); b.n++;
+  }
+  if (!t.cols.some(c => c.b)) return boxes.map(b => b.groups.map(g => groupHtml(g, t)).join('')).join('');
+  const one = boxes.filter(b => b.k).length === 1;
+  return boxes.map(b => `<details class="box"${ql || !b.k || one ? ' open' : ''}><summary><span class="bn">${esc(b.k || 'The record itself')}</span><span class="bc">${b.n} ${b.n === 1 ? 'column' : 'columns'}</span></summary>${b.groups.map(g => groupHtml(g, t)).join('')}</details>`).join('');
+}
+function farmDetail(t) {
+  const out = FE.filter(e => e.from === t.title), inn = FE.filter(e => e.to === t.title);
+  const g = t.google;
+  const say = e => e.kind === 'link' ? 'link' : 'lookup';
+  return `<div class="eyebrow">Farm table · ${esc(t.heading)}</div>
+    <div class="i-title">${esc(t.title)}</div>
+    ${t.about ? `<p class="i-about">${esc(t.about)}</p>` : ''}
+    <dl class="facts">
+      <div><dt>Records</dt><dd>${t.rows ? fmt(t.rows) + (t.stage ? ' of ' + fmt(QA.rows) : '') : 'none yet'}</dd></div>
+      ${t.stage ? `<div><dt>In the app</dt><dd>${esc(QA.title)}, stage ${t.stage} of ${t.stages}</dd></div>` : ''}
+      <div><dt>Columns</dt><dd>${t.cols.length}</dd></div>
+      <div><dt>Stored as</dt><dd>${goBtn('s', 'sheets', 'sheets')} row ${t.id}</dd></div>
+      <div><dt>Template</dt><dd>${esc(t.key || 'none')}</dd></div>
+      <div><dt>Google tab</dt><dd>${g ? esc(g.tab) : 'not linked'}</dd></div>
+      <div><dt>${g ? 'Last read' : 'Reads logged'}</dt><dd>${g ? day(g.synced) + ' · ' + fmt(t.imports) + ' reads' : fmt(t.imports)}</dd></div>
+    </dl>
+    ${out.length ? `<h3>Picks from</h3><ul class="rels">${out.map(e => `<li><b>${esc(e.col.n)}</b> → ${goBtn('f', e.to)}[${esc(e.tc)}] <span class="pill quiet">${say(e)}</span></li>`).join('')}</ul>` : ''}
+    ${inn.length ? `<h3>Picked by</h3><ul class="rels">${[...new Set(inn.map(e => e.tc))].map(tc => `<li><b>${esc(tc)}</b> ← ${inn.filter(e => e.tc === tc).map(e => `${goBtn('f', e.from)} (${esc(e.col.n)}${e.kind === 'lookup' ? ', lookup' : ''})`).join(', ')}</li>`).join('')}</ul>` : ''}
+    ${!out.length && !inn.length ? '<p class="note">No link column: this table stands alone.</p>' : ''}
+    <div class="colhead"><h3>Columns</h3>${t.cols.length > 12 ? `<input type="search" id="colfilter" placeholder="Filter ${t.cols.length} columns" aria-label="Filter columns" value="${esc(colFilter)}">` : ''}</div>
+    <div id="farm-cols">${farmCols(t, colFilter)}</div>`;
+}
+
+/* ---------- The fixed parts of the page ---------- */
+function renderStatic() {
+  $('snapshot').innerHTML = `ukmac.db · schema version ${D.version}<br>read ${day(D.read)} · last change ${day(D.lastWrite)}`;
+  $('stats').innerHTML = [
+    [fmt(Object.keys(ST).length), 'SQLite tables'],
+    [fmt(D.tables.length), 'farm tables, each a row in sheets'],
+    [fmt(D.counts.sheet_rows), 'records in sheet_rows'],
+    [fmt(totalCols), 'columns across the farm tables'],
+    [fmt(linkCols.length), `link columns · <span class="pill ${linkBroken ? 'bad' : 'ok'}">${fmt(linkBroken)} of ${fmt(linkValues)} values broken</span>`],
+    [`${fromGoogle} of ${D.tables.length}`, 'farm tables read from Google Sheets'],
+  ].map(([b, s]) => `<li class="stat"><b>${b}</b><span>${s}</span></li>`).join('');
+
+  $('sim').innerHTML = Object.entries(SCEN).map(([k, s]) => `<button type="button" data-scen="${k}" aria-pressed="${k === scenario}">${s.label}</button>`).join('');
+  $('grew').innerHTML = '<li class="lead">How it grew</li>' + [
+    ['v1', 'macs, sheets, imports, sheet_rows, settings'], ['v2', 'sheets.dashboard'], ['v3', 'google_links'],
+    ['v4', 'google_links.layout'], ['v5', 'mac_access'], ['v6', 'google_links.origin'],
+  ].map(([v, w]) => `<li><b>${v}</b>${w}</li>`).join('');
+
+  $('farm-h').textContent = `The ${D.tables.length} farm tables inside sheets`;
+  $('farm-p').innerHTML = `These relationships live in the column JSON, so SQLite does not enforce them; the app does. ${linkBroken ? fmt(linkBroken) + ' of the ' + fmt(linkValues) + ' linked values have no match right now.' : 'Right now all ' + fmt(linkValues) + ' linked values find their match.'}`;
+
+  if (STAGES.length) $('farm-p').innerHTML += ` In the app ${esc(QA.title)} is one table. This map draws it as ${STAGES.length} tables, one per stage.`;
+  const z = D.tables[0];
+  const colJson = z.cols.slice(0, 3).map(c => `{"key": "${c.k}", "name": "${c.n}", "type": "${c.t}"${c.a ? ', "auto": true' : ''}${c.r ? ', "required": true' : ''}}`);
+  const ex = z.cols.slice(0, 3).map((c, i) => `"${c.k}": ${['1', '"A"', '"A61"'][i]}`).join(', ');
+  $('bridge').innerHTML = `
+    <div class="bcard"><span class="bl"><b>1.</b> One row in <code>sheets</code> is the table</span><pre>sheet_id  ${z.id}
+title     "${esc(z.title)}"
+heading   "${esc(z.heading)}"
+columns   <mark>[ … ]</mark></pre></div>
+    <div class="bcard"><span class="bl"><b>2.</b> Its <code>columns</code> JSON is the schema</span><pre><mark>[</mark>${esc(colJson.join(',\n '))},
+ … ${z.cols.length} in all<mark>]</mark></pre></div>
+    <div class="bcard"><span class="bl"><b>3.</b> Each of its ${fmt(z.rows)} records is a row in <code>sheet_rows</code></span><pre>sheet_id  ${z.id}
+data      <mark>{${esc(ex)}}</mark></pre><small>Cells are keyed by column key. Example values.</small></div>`;
+
+  const gone = D.orphans;
+  $('out').innerHTML = `
+    <div class="ocard"><h3>Keys in settings</h3><table class="kv">${D.keyDocs.map(k => `<tr><th><code>${esc(k.pat)}</code><div class="w">${esc(k.what)}</div></th><td class="n">${fmt(k.n)}</td></tr>`).join('')}</table></div>
+    <div class="ocard"><h3>Beside ukmac.db</h3><table class="kv">${D.files.map(f => `<tr><th><code>${esc(f.name)}</code><div class="w">${esc(f.what)}</div></th><td class="n">${esc(f.size || '')}</td></tr>`).join('')}</table></div>
+    <div class="ocard"><h3>This read turned up</h3><ul class="look">
+      <li><span class="pill ${linkBroken ? 'bad' : 'ok'}">${linkBroken ? 'check' : 'good'}</span><span>${linkBroken ? fmt(linkBroken) + ' linked values have no match.' : 'Every one of the ' + fmt(linkValues) + ' values in the ' + linkCols.length + ' link columns exists in the table it picks from.'}</span></li>
+      ${gone.length ? `<li><span class="pill warn">tidy</span><span>${gone.map(k => '<code>' + esc(k) + '</code>').join(' and ')} in settings name tables that no longer exist. Harmless, but they are never cleaned up.</span></li>` : ''}
+      ${D.strays.map(s => `<li><span class="pill warn">tidy</span><span>${esc(s.table)} has a column named <code>${esc(s.name)}</code> (${esc(s.key)}) with nothing in any row. It looks like a stray header from a read.</span></li>`).join('')}
+      <li><span class="pill quiet">empty</span><span>${emptyTables.length} farm tables have no rows yet: ${emptyTables.map(t => goBtn('f', t.title)).join(', ')}.</span></li>
+    </ul></div>`;
+
+  const opt = t => `<option value="f:${esc(t.title)}">${esc(t.title)}</option>`;
+  $('pick').innerHTML = `<optgroup label="SQLite tables">${Object.keys(ST).map(id => `<option value="s:${id}">${id}</option>`).join('')}</optgroup>` +
+    `<optgroup label="Farm tables">${MAP_TABLES.filter(t => !t.stage).map(opt).join('')}</optgroup>` +
+    (STAGES.length ? `<optgroup label="${esc(QA.title)} by stage">${STAGES.map(opt).join('')}<option value="f:${esc(QA.title)}">All stages: one table in the app</option></optgroup>` : '');
+}
+
+function drawMaps() {
+  $('cv-storage').classList.remove('focus');
+  $('cv-farm').classList.remove('focus');
+  paint($('cv-storage'), storageModel(Math.max(902, $('sc-storage').clientWidth - 2)));
+  paint($('cv-farm'), farmModel(Math.max(880, $('sc-farm').clientWidth - 2)));
+  markSelected();
+}
+
+/* ---------- Wiring ---------- */
+function wireCanvas(cv, layer) {
+  const focus = id => {
+    cv.classList.add('focus');
+    const near = new Set([id]);
+    cv.querySelectorAll('.e').forEach(e => {
+      const on = e.dataset.a === id || e.dataset.b === id;
+      e.classList.toggle('rel', on);
+      if (on) { near.add(e.dataset.a); near.add(e.dataset.b); }
+    });
+    cv.querySelectorAll('.card').forEach(c => c.classList.toggle('rel', near.has(c.dataset.id)));
+  };
+  const blur = () => { cv.classList.remove('focus'); cv.querySelectorAll('.rel').forEach(x => x.classList.remove('rel')); };
+  const cardOf = ev => ev.target.closest ? ev.target.closest('.card') : null;
+  cv.addEventListener('pointerover', ev => { const c = cardOf(ev); if (c) focus(c.dataset.id); });
+  cv.addEventListener('pointerout', ev => { const c = cardOf(ev); if (c && !c.contains(ev.relatedTarget)) blur(); });
+  cv.addEventListener('focusin', ev => { const c = cardOf(ev); if (c) focus(c.dataset.id); });
+  cv.addEventListener('focusout', blur);
+  cv.addEventListener('click', ev => { const c = cardOf(ev); if (c) choose(layer, c.dataset.id, true); });
+  cv.addEventListener('keydown', ev => {
+    const c = cardOf(ev);
+    if (c && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); choose(layer, c.dataset.id, true); }
+  });
+}
+
+renderStatic();
+drawMaps();
+renderInspector();
+wireCanvas($('cv-storage'), 's');
+wireCanvas($('cv-farm'), 'f');
+
+$('sim').addEventListener('click', ev => {
+  const b = ev.target.closest('button[data-scen]');
+  if (!b) return;
+  scenario = b.dataset.scen;
+  $('sim').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  $('sim-say').textContent = SCEN[scenario].say;
+  $('sim-say').classList.toggle('idle', scenario === 'none');
+  drawMaps();
+});
+$('sim-say').textContent = SCEN.none.say;
+
+$('pick').addEventListener('change', ev => { const [layer, ...rest] = ev.target.value.split(':'); choose(layer, rest.join(':'), true); });
+$('insp-close').addEventListener('click', () => $('insp').classList.remove('open'));
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape') $('insp').classList.remove('open'); });
+document.addEventListener('click', ev => {
+  const g = ev.target.closest('[data-go]');
+  if (!g) return;
+  const [layer, ...rest] = g.dataset.go.split(':');
+  choose(layer, rest.join(':'), true);
+});
+
+let raf = 0;
+new ResizeObserver(() => { cancelAnimationFrame(raf); raf = requestAnimationFrame(drawMaps); }).observe($('sc-storage'));
+</script>
+</body>
+</html>

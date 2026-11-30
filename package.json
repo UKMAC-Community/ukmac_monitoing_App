@@ -10,6 +10,7 @@
     "tauri": "tauri",
     "dev": "tauri dev",
     "app": "tauri build",
+    "app:dev": "tauri build --config src-tauri/tauri.dev.conf.json",
     "postinstall": "node scripts/patch-univer.mjs"
   },
   "private": true,

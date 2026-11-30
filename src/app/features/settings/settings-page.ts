@@ -132,7 +132,8 @@ import { WorkbookStore } from '@core/workbook-store';
                 <span class="setting-title">Sync automatically</span>
                 <span class="setting-desc">
                   Every table linked to a Google Sheet is read again by itself, within about 30 seconds of a change in the sheet, while the app is open.
-                  A table open in Open in sheet waits until you close it.
+                  A table open in Open in sheet waits until you close it. Without internet the tables keep what was last read (saved on this computer)
+                  and catch up by themselves once it is back.
                 </span>
               </span>
               <input type="checkbox" class="switch" [checked]="autoSync.on()" (change)="autoSync.setOn($any($event.target).checked)" />
@@ -428,6 +429,9 @@ import { WorkbookStore } from '@core/workbook-store';
               <div class="setting-text">
                 <span class="setting-title">This version</span>
                 <span class="setting-desc update-status">
+                  @if (updater.dev()) {
+                    UKMAC Dev is built from the code on this computer, so it doesn't update itself.
+                  } @else {
                   @switch (updater.state()) {
                     @case ('checking') { Looking for a new version… }
                     @case ('available') { Version {{ updater.update()?.version }} is ready. }
@@ -438,8 +442,9 @@ import { WorkbookStore } from '@core/workbook-store';
                     @case ('error') { <span class="update-error">{{ updater.error() }}</span> }
                     @default { Not checked yet. }
                   }
+                  }
                 </span>
-                <code class="path">{{ updater.version() ? 'UKMAC Monitoring ' + updater.version() : 'UKMAC Monitoring' }}</code>
+                <code class="path">{{ (updater.dev() ? 'UKMAC Dev' : 'UKMAC Monitoring') + (updater.version() ? ' ' + updater.version() : '') }}</code>
                 @if (updater.screens() && updater.screens() !== updater.version()) {
                   <span class="setting-desc">Screens: version {{ updater.screens() }} (updated without a restart)</span>
                 }
@@ -453,7 +458,7 @@ import { WorkbookStore } from '@core/workbook-store';
                   <button type="button" class="btn btn-primary btn-sm" [disabled]="updater.busy()" (click)="updater.install()">
                     <app-icon name="download" /> Update and restart
                   </button>
-                } @else {
+                } @else if (!updater.dev()) {
                   <button type="button" class="btn btn-secondary btn-sm" [disabled]="updater.busy()" (click)="updater.check()">Check for updates</button>
                 }
               </div>
@@ -685,7 +690,10 @@ export class SettingsPage implements OnInit {
   async syncAll() {
     this.syncingAll.set(true);
     try {
-      for (const link of this.google.links()) await this.google.syncAndTell(link.sheetId);
+      for (const link of this.google.links()) {
+        // No internet: told once, not once a table.
+        if (!(await this.google.syncAndTell(link.sheetId)) && this.google.offline()) break;
+      }
     } finally {
       this.syncingAll.set(false);
     }

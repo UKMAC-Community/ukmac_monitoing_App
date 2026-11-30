@@ -127,27 +127,38 @@ function factOf(formulas: WorkbookFormulas, sheet: SheetWithRows, row: Row, colu
   return displayCell(column, String(row.data[column.key] ?? ''));
 }
 
-/** A row of the timeline, or the place where harvests are folded away (how many, and whether they are shown now). */
-export interface TimelineItem {
-  event?: JourneyEvent;
-  fold?: { count: number; open: boolean };
+/** One day of a plot's story: what happened that day, by type (each type once, with every row it has that day). '' is the rows with no date. */
+export interface JourneyDay {
+  date: string;
+  types: { kind: JourneyKind; label: string; icon: string; rows: JourneyEvent['facts'][] }[];
 }
 
 /**
- * A plot is picked many times: its first harvest and its last two show, the ones between are folded away (in their place, a row to
- * show them) until asked for. The other rows all show.
+ * The timeline a day at a time: each date once, and under it every type recorded that day (in the order a plot lives them, a type's
+ * rows of the day together). Only one type (its chip), or only one day (the Day box; '' for the rows with no date), when picked.
  */
-export function foldHarvests(events: readonly JourneyEvent[], open: boolean): TimelineItem[] {
-  const harvests = events.filter((event) => event.kind === 'harvest');
-  if (harvests.length <= 3) return events.map((event) => ({ event }));
-  const between = new Set(harvests.slice(1, -2));
-  const items: TimelineItem[] = [];
+export function journeyDays(events: readonly JourneyEvent[], kind: JourneyKind | null = null, day: string | null = null): JourneyDay[] {
+  const days: JourneyDay[] = [];
   for (const event of events) {
-    if (event === harvests[1]) items.push({ fold: { count: between.size, open } });
-    if (between.has(event) && !open) continue;
-    items.push({ event });
+    if ((kind && event.kind !== kind) || (day !== null && event.date !== day)) continue;
+    let group = days.find((item) => item.date === event.date);
+    if (!group) days.push((group = { date: event.date, types: [] }));
+    let type = group.types.find((item) => item.kind === event.kind);
+    if (!type) group.types.push((type = { kind: event.kind, label: event.label, icon: event.icon, rows: [] }));
+    type.rows.push(event.facts);
   }
-  return items;
+  return days;
+}
+
+/** The days the Day box offers: each date with something recorded on it, in order, and how many rows it has ('' last, for the undated). */
+export function journeyDates(events: readonly JourneyEvent[]): { date: string; count: number }[] {
+  const dates: { date: string; count: number }[] = [];
+  for (const event of events) {
+    const item = dates.find((entry) => entry.date === event.date);
+    if (item) item.count += 1;
+    else dates.push({ date: event.date, count: 1 });
+  }
+  return dates;
 }
 
 /** Which part of a plot's story a table is (by its template): 'harvest' for the Harvest table; the Zone Map's Show list uses it. */
@@ -157,7 +168,7 @@ export function journeyKindOf(templateKey: string | null | undefined): JourneyKi
 
 /**
  * A plot's whole story, from planting to harvest: the planting date, every plant record, soil, irrigation, fertigation,
- * pruning, pesticide and harvest row, each with its date, newest last. Shown down the big map's right side (the dashboard
+ * pruning, pesticide and harvest row, a day at a time (each date once, its types under it), newest last; one day or one type when picked. Shown down the big map's right side (the dashboard
  * map's card opens it) and, `compact`, in the Zone Map's side panel.
  */
 @Component({
@@ -167,51 +178,57 @@ export function journeyKindOf(templateKey: string | null | undefined): JourneyKi
   template: `
     <div class="view" [class.compact]="compact()">
       <div class="stats">
-        <div class="stat"><span>Planted</span><strong>{{ day(journey().planted) }}</strong></div>
+        <div class="stat"><span>Planted</span><strong>{{ formatDay(journey().planted) }}</strong></div>
         <div class="stat"><span>Plants now</span><strong>{{ journey().plants || '—' }}</strong></div>
-        <div class="stat"><span>First harvest</span><strong>{{ day(journey().firstHarvest) }}</strong></div>
-        <div class="stat"><span>Last harvest</span><strong>{{ day(journey().lastHarvest) }}</strong></div>
+        <div class="stat"><span>First harvest</span><strong>{{ formatDay(journey().firstHarvest) }}</strong></div>
+        <div class="stat"><span>Last harvest</span><strong>{{ formatDay(journey().lastHarvest) }}</strong></div>
         <div class="stat"><span>Harvest yield</span><strong>{{ journey().yield ? total(journey().yield) : '—' }}</strong></div>
       </div>
       <div class="filters" role="group" aria-label="Show">
-        <button type="button" class="chip" [class.active]="kind() === null" (click)="kind.set(null)">All <small>{{ journey().events.length }}</small></button>
-        @for (item of journey().counts; track item.kind) {
+        <!-- One day: only what happened on it (by type). The chips then count that day's rows. -->
+        <select class="input-field is-sm day-pick" aria-label="Day" title="Show what happened on one day" (change)="pickDay($any($event.target).value)">
+          <option value="all" [selected]="day() === null">All days</option>
+          @for (item of dates(); track item.date) {
+            <option [value]="item.date || 'none'" [selected]="day() === item.date">{{ item.date ? formatDay(item.date) : 'No date' }} · {{ item.count }}</option>
+          }
+        </select>
+        <button type="button" class="chip" [class.active]="kind() === null" (click)="kind.set(null)">All <small>{{ dayEvents().length }}</small></button>
+        @for (item of counts(); track item.kind) {
           <button type="button" class="chip" [class.active]="kind() === item.kind" [class.is-empty]="!item.count" [attr.data-kind]="item.kind" (click)="kind.set(kind() === item.kind ? null : item.kind)">
             <app-icon [name]="item.icon" [size]="13" /> {{ item.label }} <small>{{ item.count }}</small>
           </button>
         }
       </div>
-      @if (shown().length) {
+      @if (days().length) {
         <ol class="timeline">
-          @for (item of shown(); track $index) {
-            @if (item.event; as event) {
-              <li class="event" [attr.data-kind]="event.kind">
-                <time class="when">{{ day(event.date) }}</time>
-                <span class="mark"><app-icon [name]="event.icon" [size]="compact() ? 12 : 14" /></span>
+          @for (group of days(); track group.date) {
+            @for (type of group.types; track type.kind; let first = $first) {
+              <li class="event" [class.day-start]="first" [attr.data-kind]="type.kind">
+                @if (first) {
+                  <time class="when">{{ group.date ? formatDay(group.date) : 'No date' }}</time>
+                }
+                <span class="mark"><app-icon [name]="type.icon" [size]="compact() ? 12 : 14" /></span>
                 <div class="what">
-                  <strong>{{ event.label }}</strong>
-                  @if (event.facts.length) {
-                    <dl class="facts">
-                      @for (fact of event.facts; track fact.name) {
-                        <div><dt>{{ fact.name }}</dt><dd>{{ fact.value }}</dd></div>
-                      }
-                    </dl>
+                  <strong>{{ type.label }}</strong>
+                  @if (type.rows.length > 1) {
+                    <small class="times">{{ type.rows.length }} rows</small>
+                  }
+                  @for (facts of type.rows; track $index) {
+                    @if (facts.length) {
+                      <dl class="facts">
+                        @for (fact of facts; track fact.name) {
+                          <div><dt>{{ fact.name }}</dt><dd>{{ fact.value }}</dd></div>
+                        }
+                      </dl>
+                    }
                   }
                 </div>
-              </li>
-            } @else if (item.fold; as fold) {
-              <!-- The harvests between the first and the last two: folded away, or shown again. -->
-              <li class="fold">
-                <button type="button" class="btn btn-secondary btn-sm" [attr.aria-expanded]="fold.open" (click)="harvestsOpen.set(!fold.open)">
-                  <app-icon [name]="fold.open ? 'chevron-down' : 'chevron-right'" [size]="13" />
-                  {{ fold.open ? 'Show only the first and the last 2 harvests' : fold.count + ' more harvests' }}
-                </button>
               </li>
             }
           }
         </ol>
       } @else {
-        <p class="none">{{ kind() === null ? 'Nothing is recorded for this plot yet.' : 'No ' + kindLabel() + ' rows for this plot yet.' }}</p>
+        <p class="none">{{ emptyText() }}</p>
       }
     </div>
   `,
@@ -223,26 +240,30 @@ export function journeyKindOf(templateKey: string | null | undefined): JourneyKi
     .stat { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border: var(--hairline) solid var(--border); border-radius: var(--radius-md, 12px); background: var(--surface-solid); }
     .stat span { font-size: 0.8125rem; color: var(--text-muted); }
     .stat strong { font-size: 1.25rem; font-weight: 600; font-variant-numeric: tabular-nums; }
-    .filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+    .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 20px; }
+    .filters .day-pick { width: auto; max-width: 100%; }
     .filters .chip { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 0.8125rem; }
     .filters .chip small { color: var(--text-muted); font-variant-numeric: tabular-nums; }
     .filters .chip.is-empty:not(.active) { opacity: 0.55; }
     .timeline { list-style: none; margin: 0; padding: 0; position: relative; }
-    /* The line the events hang on, between the dates and the cards. */
-    .timeline::before { content: ''; position: absolute; top: 8px; bottom: 8px; left: 128px; width: 2px; background: var(--border); }
+    /* The line the events hang on, through the middle of their marks (112px of dates, a 16px gap, half the 34px mark). */
+    .timeline::before { content: ''; position: absolute; top: 8px; bottom: 8px; left: 144px; width: 2px; background: var(--border); }
     .event { display: grid; grid-template-columns: 112px 34px 1fr; column-gap: 16px; align-items: start; padding: 8px 0; }
-    .when { padding-top: 6px; text-align: right; font-size: 0.875rem; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
-    .mark { position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 50%; background: var(--c, #6e6e73); color: #fff; box-shadow: 0 0 0 4px var(--surface-solid, #fff); }
-    .what { padding: 10px 14px; border: var(--hairline) solid var(--border); border-radius: var(--radius-md, 12px); background: var(--surface-solid); min-width: 0; }
+    /* A day's date once, over its first type; the day's other types close under it, a gap before the next day. */
+    .event:not(.day-start) { padding-top: 2px; }
+    .event.day-start:not(:first-child) { margin-top: 10px; }
+    .when { grid-column: 1; padding-top: 6px; text-align: right; font-size: 0.875rem; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+    .mark { grid-column: 2; position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 50%; background: var(--c, #6e6e73); color: #fff; box-shadow: 0 0 0 4px var(--surface-solid, #fff); }
+    .what { grid-column: 3; padding: 10px 14px; border: var(--hairline) solid var(--border); border-radius: var(--radius-md, 12px); background: var(--surface-solid); min-width: 0; }
     .what > strong { font-size: 0.9375rem; }
+    .times { margin-left: 6px; font-size: 0.75rem; color: var(--text-muted); }
+    /* A type's rows of the same day in one card, a line between them. */
+    .facts + .facts { margin-top: 8px; padding-top: 8px; border-top: var(--hairline) solid var(--border); }
     .facts { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 6px 0 0; }
     .facts div { display: flex; flex-direction: column; min-width: 0; }
     .facts dt { font-size: 0.6875rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; text-align: left; }
     .facts dd { margin: 0; font-size: 0.875rem; font-weight: 400; text-align: left; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
     .none { padding: 48px 0; text-align: center; color: var(--text-muted); }
-    /* The folded harvests' row: its button under the cards, the line running on past it. */
-    .fold { display: grid; grid-template-columns: 112px 34px 1fr; column-gap: 16px; padding: 6px 0; }
-    .fold .btn { grid-column: 3; justify-self: start; display: inline-flex; align-items: center; gap: 6px; }
     [data-kind='planting'] { --c: #7c5cd6; }
     [data-kind='progress'] { --c: #2f9e77; }
     [data-kind='soil'] { --c: #a0703c; }
@@ -263,23 +284,21 @@ export function journeyKindOf(templateKey: string | null | undefined): JourneyKi
     .compact .timeline::before { left: 12px; }
     .compact .event { grid-template-columns: 26px 1fr; column-gap: 10px; padding: 5px 0; }
     .compact .when { grid-column: 2; text-align: left; padding: 0; font-size: 0.8125rem; }
-    .compact .mark { grid-row: 1 / span 2; width: 26px; height: 26px; box-shadow: 0 0 0 3px var(--surface-solid, #fff); }
+    .compact .event:not(.day-start) { padding-top: 1px; }
+    .compact .event.day-start:not(:first-child) { margin-top: 8px; }
+    .compact .mark { grid-column: 1; grid-row: 1 / span 2; width: 26px; height: 26px; box-shadow: 0 0 0 3px var(--surface-solid, #fff); }
     .compact .what { grid-column: 2; padding: 7px 10px; border-radius: 10px; }
     .compact .what > strong { font-size: 0.8125rem; }
     .compact .facts { gap: 4px 14px; margin-top: 4px; }
     .compact .facts dt { font-size: 0.625rem; }
     .compact .facts dd { font-size: 0.8125rem; }
     .compact .none { padding: 20px 0; font-size: 0.8125rem; }
-    .compact .fold { grid-template-columns: 26px 1fr; column-gap: 10px; padding: 4px 0; }
-    .compact .fold .btn { grid-column: 2; }
     @media (max-width: 700px) {
-      .timeline::before { left: 20px; }
+      .timeline::before { left: 16px; }
       .event { grid-template-columns: 34px 1fr; }
       .when { grid-column: 2; text-align: left; padding: 0; }
-      .mark { grid-row: 1 / span 2; }
+      .mark { grid-column: 1; grid-row: 1 / span 2; }
       .what { grid-column: 2; }
-      .fold { grid-template-columns: 34px 1fr; }
-      .fold .btn { grid-column: 2; }
     }
   `,
 })
@@ -294,8 +313,8 @@ export class JourneyView {
 
   /** One table's rows only (from its chip), or all of them. */
   readonly kind = signal<JourneyKind | null>(null);
-  /** The harvests between the first and the last two are shown (folded away to begin with). */
-  readonly harvestsOpen = signal(false);
+  /** One day only (from the Day box; '' for the rows with no date), or every day. */
+  readonly day = signal<string | null>(null);
 
   constructor() {
     // Another plot opened: all its rows again.
@@ -303,7 +322,7 @@ export class JourneyView {
       this.cell();
       untracked(() => {
         this.kind.set(null);
-        this.harvestsOpen.set(false);
+        this.day.set(null);
       });
     });
     // A plot opened while the map shows a table: its panel scrolls to that table's rows (once drawn).
@@ -319,14 +338,28 @@ export class JourneyView {
   }
 
   readonly journey = computed(() => buildJourney(this.cell()?.plot ?? '', this.sheets()));
-  readonly shown = computed(() => {
-    const kind = this.kind();
-    const events = kind ? this.journey().events.filter((event) => event.kind === kind) : this.journey().events;
-    return foldHarvests(events, this.harvestsOpen());
+  readonly dates = computed(() => journeyDates(this.journey().events));
+  /** The picked day's rows (every row when none is picked): what the chips count. */
+  readonly dayEvents = computed(() => {
+    const day = this.day();
+    return day === null ? this.journey().events : this.journey().events.filter((event) => event.date === day);
   });
-  readonly kindLabel = computed(() => this.journey().counts.find((item) => item.kind === this.kind())?.label ?? '');
+  readonly counts = computed(() => this.journey().counts.map((item) => ({ ...item, count: this.dayEvents().filter((event) => event.kind === item.kind).length })));
+  readonly days = computed(() => journeyDays(this.journey().events, this.kind(), this.day()));
+  readonly emptyText = computed(() => {
+    const kind = this.kind();
+    const day = this.day();
+    if (kind === null && day === null) return 'Nothing is recorded for this plot yet.';
+    const label = this.journey().counts.find((item) => item.kind === kind)?.label ?? '';
+    const when = day === null ? ' for this plot yet.' : day ? ' on ' + formatDate(day) + '.' : ' with no date.';
+    return (kind ? 'No ' + label + ' rows' : 'Nothing recorded') + when;
+  });
 
-  day(iso: string) {
+  pickDay(value: string) {
+    this.day.set(value === 'all' ? null : value === 'none' ? '' : value);
+  }
+
+  formatDay(iso: string) {
     return iso ? formatDate(iso) : '—';
   }
 

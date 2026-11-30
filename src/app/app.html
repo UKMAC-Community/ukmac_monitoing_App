@@ -46,7 +46,7 @@
         <img src="logo/UKMAC_Logo.webp" alt="" />
         <span class="sidebar-logo-text">
           <span class="sidebar-brand">UNIONKMAC</span>
-          <span class="sidebar-tag">Monitoring · this Mac</span>
+          <span class="sidebar-tag">{{ updater.dev() ? 'Dev' : 'Monitoring' }} · this Mac</span>
         </span>
       </a>
     }
@@ -316,6 +316,9 @@
         <a class="btn btn-secondary btn-sm" [routerLink]="['/mac', macId, 'google']" title="Paste one Google Sheet's link, say which tab each table reads and which column fills which">
           <app-icon name="table" /> Connect Google Sheet
         </a>
+      }
+      @if (linked() > 0 && google.signedIn() && google.offline()) {
+        <span class="sync is-offline" role="status" [title]="offlineTip()"><app-icon name="cloud-off" [size]="14" /> Offline</span>
       }
       @if (linked() > 0 && google.signedIn()) {
         <button

@@ -309,6 +309,28 @@ describe('AppUpdater, a UI-only update', () => {
     expect(updater.update()?.version).toBe('0.2.0');
   });
 
+  it('never looks for an update in UKMAC Dev, by itself or when asked: the release is UKMAC, which would take its place', async () => {
+    const { updater } = setup(pending(), true);
+    const check = vi.spyOn(updater.backend, 'check');
+    const look = vi.fn(async (): Promise<UiLook> => ({ running: '0.1.0', available: { version: '0.1.1', notes: '' }, needsRestart: false }));
+    updater.backend = { ...updater.backend, dev: async () => true, ui: { look, install: vi.fn(), apply: vi.fn(), booted: vi.fn(), servedVersion: async () => null, reload: vi.fn() } };
+    await updater.checkOnStart(0, 0);
+    await updater.check();
+    expect(check).not.toHaveBeenCalled();
+    expect(look).not.toHaveBeenCalled();
+    expect(updater.dev()).toBe(true);
+    expect(updater.state()).toBe('idle');
+    expect(updater.update()).toBeNull();
+  });
+
+  it('looks for updates as before in UKMAC, and in an app that cannot say which it is', async () => {
+    const { updater } = setup(pending());
+    updater.backend = { ...updater.backend, dev: async () => { throw new Error('unknown command'); } };
+    await updater.check();
+    expect(updater.dev()).toBe(false);
+    expect(updater.state()).toBe('available');
+  });
+
   it('compares versions by number', () => {
     expect(isNewerVersion('0.1.10', '0.1.9')).toBe(true);
     expect(isNewerVersion('0.1.16', '0.1.16')).toBe(false);

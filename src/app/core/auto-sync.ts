@@ -2,7 +2,7 @@ import { inject, Injectable, signal } from '@angular/core';
 
 import { Api } from './api';
 import { defaultTab, spreadsheetOf } from './google/connect-plan';
-import { Google, noAutoLink } from './google/google';
+import { Google, isOffline, noAutoLink } from './google/google';
 import { headerMapOf, matchHeaders } from './google/sheet-sync';
 import type { GoogleLink, SheetWithRows } from './models';
 import { Toasts } from './toast';
@@ -21,6 +21,10 @@ const EVERY_MS = 30_000;
  *
  * A table open in Open in sheet is left alone (a read replaces its rows, which would race the spreadsheet's own saves)
  * and is read once it is closed. A sheet that can't be read is not tried again until it changes again.
+ *
+ * Without internet nothing changes on this computer: every table keeps the rows last read, saved in the app's database. A read
+ * cut off by the internet going (or a Sync pressed while it was gone) is tried again as soon as Drive answers, whether the
+ * sheet changed or not, so once the internet is back every table catches up by itself.
  *
  * After an update: a table whose columns the update changed is read again even if its sheet hasn't changed, and a table of
  * the template that has no link yet (one the update brought) is linked to its tab in the sheet its MAC reads (`linkNewTables`).
@@ -59,6 +63,8 @@ export class AutoSync {
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) void this.check();
     });
+    // The internet back: catch up at once. (The browser's word is only a nudge: whether Drive answers is what counts.)
+    window.addEventListener('online', () => void this.check());
     void this.check();
   }
 
@@ -92,6 +98,8 @@ export class AutoSync {
         await this.linkNewTables();
       }
       const again = await this.toReadAgain();
+      // Reads that failed for want of internet: read again once Drive answers, changed or not (the failure clears with it).
+      const lost = new Set([...this.google.failures()].filter(([, why]) => isOffline(why)).map(([sheetId]) => sheetId));
       const links = this.google.links().filter((link) => link.lastSyncedAt && !this.held().has(link.sheetId));
       const times = new Map<string, string | null>();
       const stale: { link: GoogleLink; changed: string }[] = [];
@@ -99,12 +107,16 @@ export class AutoSync {
         if (!times.has(link.spreadsheetId)) {
           try {
             times.set(link.spreadsheetId, (await this.api.googleFileInfo(link.spreadsheetId)).modifiedTime);
-          } catch {
+            this.google.reached();
+          } catch (error) {
             times.set(link.spreadsheetId, null); // offline, or no access: try at the next turn
+            this.google.reached(error);
           }
         }
         const changed = times.get(link.spreadsheetId);
-        if (changed && this.tried.get(link.sheetId) !== changed && (again.has(link.sheetId) || this.newer(changed, link.lastSyncedAt!))) stale.push({ link, changed });
+        if (!changed) continue;
+        const due = again.has(link.sheetId) || this.newer(changed, link.lastSyncedAt!);
+        if (lost.has(link.sheetId) || (due && this.tried.get(link.sheetId) !== changed)) stale.push({ link, changed });
       }
       if (!stale.length) return 0;
       for (const { link, changed } of stale) this.tried.set(link.sheetId, changed);
@@ -113,7 +125,10 @@ export class AutoSync {
       let readAgain = false;
       for (const { link } of stale) {
         const outcome = outcomes.get(link.sheetId);
-        if (outcome && !(outcome instanceof Error)) {
+        if (outcome instanceof Error) {
+          // Cut off (the internet went during the download): tried again at the next turn, not only once the sheet changes again.
+          if (isOffline(outcome)) this.tried.delete(link.sheetId);
+        } else if (outcome) {
           read += 1;
           readAgain = again.delete(link.sheetId) || readAgain;
         }
@@ -184,8 +199,9 @@ export class AutoSync {
           done.push(`${sheet.title} (${tab.name})`);
         }
       }
-    } catch {
-      /* offline, or no access: tried again next time the app opens */
+    } catch (error) {
+      // No internet: tried again at a later turn, once Google answers. No access: tried again next time the app opens.
+      if (isOffline(error)) this.linkedNew = false;
     }
     if (done.length) this.toasts.show(`Now read from Google: ${done.join(', ')}`);
     return done.length;

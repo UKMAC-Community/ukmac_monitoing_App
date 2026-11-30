@@ -76,6 +76,8 @@ export interface UpdaterBackend {
   installsQuietly?(): boolean;
   /** UI-only updates. Left out: none (the browser, most tests). */
   ui?: UiBackend;
+  /** This is UKMAC Dev, the copy built on this computer beside UKMAC: it never updates (the release is UKMAC). Left out: no. */
+  dev?(): Promise<boolean>;
 }
 
 /** The real thing: the Tauri updater and process plugins, loaded only when asked for. */
@@ -85,6 +87,7 @@ export const tauriUpdater: UpdaterBackend = {
   relaunch: async () => (await import('@tauri-apps/plugin-process')).relaunch(),
   installsQuietly: () => /Mac/i.test(navigator.userAgent),
   ui: tauriUi,
+  dev: async () => (await import('@tauri-apps/api/core')).invoke<boolean>('is_dev_app'),
 };
 
 export type UpdateState = 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'installed' | 'ready' | 'error';
@@ -124,6 +127,9 @@ export class AppUpdater {
   readonly screensReady = signal<string | null>(null);
   /** Set by the shell: true while something is being written to the database (an edit, a Google read), so a restart never cuts it off. */
   writing: () => boolean = () => false;
+  /** This is UKMAC Dev (see `UpdaterBackend.dev`): no update is looked for, and Settings says why. */
+  readonly dev = signal(false);
+  private devLook: Promise<boolean> | null = null;
   private started = false;
   /** The version a message was already shown for, so a later look does not repeat it. */
   private told: string | null = null;
@@ -152,7 +158,7 @@ export class AppUpdater {
    */
   private async lookUi() {
     const ui = this.backend.ui;
-    if (!ui) return;
+    if (!ui || (await this.isDev())) return;
     try {
       const look = await ui.look();
       this.screens.set(look.running);
@@ -192,8 +198,20 @@ export class AppUpdater {
     }
   }
 
+  /** Whether this is UKMAC Dev, asked once (an app that can't say is UKMAC). */
+  private isDev(): Promise<boolean> {
+    this.devLook ??= (this.backend.dev?.() ?? Promise.resolve(false))
+      .catch(() => false)
+      .then((dev) => {
+        this.dev.set(dev);
+        return dev;
+      });
+    return this.devLook;
+  }
+
   /** The running version, shown on the settings page. */
   async loadVersion() {
+    void this.isDev();
     try {
       this.version.set(await this.backend.version());
     } catch {
@@ -208,6 +226,8 @@ export class AppUpdater {
   async checkOnStart(delayMs = 4000, everyMs = RECHECK_MS) {
     if (this.started) return;
     this.started = true;
+    // Known at once: the app shows "Dev" from the start.
+    if (await this.isDev()) return;
     await new Promise((resolve) => setTimeout(resolve, delayMs));
     await this.lookAndTell();
     if (everyMs > 0) setInterval(() => void this.lookAndTell(), everyMs);
@@ -264,7 +284,7 @@ export class AppUpdater {
 
   /** Look for a newer version. `quiet`: a failure (no network, no releases yet) is not an error to show. */
   async check(quiet = false) {
-    if (this.busy()) return;
+    if (this.busy() || (await this.isDev())) return;
     this.state.set('checking');
     this.error.set(null);
     try {

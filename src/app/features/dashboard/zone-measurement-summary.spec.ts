@@ -19,8 +19,15 @@ const zones = makeSheet(1, 'Zones', [
   { c1: 'B', c2: 'B1', c5: '2' },
 ]);
 
-const row = (plot: string, area: string) => ({ [key('Zone plot')]: plot, [key('Area in plan')]: area, [key('Actual width')]: '10', [key('Actual length')]: '100' });
-const sheet = makeSheet(6, 'Zone Measurement', measured, [row('A1', '1000'), row('A2', '1200'), row('B1', '1000')], 'zone-measurement');
+// Each row's zone number is picked from Zones (the farm sheet's "Zone #"), as the plot is.
+const row = (plot: string, area: string, zone = '') => ({
+  [key('Zone plot')]: plot,
+  [key('Zone number')]: zone,
+  [key('Area in plan')]: area,
+  [key('Actual width')]: '10',
+  [key('Actual length')]: '100',
+});
+const sheet = makeSheet(6, 'Zone Measurement', measured, [row('A1', '1000', '1'), row('A2', '1200', '1'), row('B1', '1000', '2')], 'zone-measurement');
 const book = new WorkbookFormulas([zones, sheet], '2026-11-10');
 
 describe('Zone Measurement: the dashboard by zone number', () => {

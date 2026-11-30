@@ -9,7 +9,7 @@ import { NavPillGlide } from '@core/layout/nav-pill-glide';
 import { SignInGate } from '@core/layout/sign-in-gate';
 import { UpdateButton } from '@core/layout/update-button';
 import { Api, errorText } from '@core/api';
-import { Google } from '@core/google/google';
+import { Google, isOffline, OFFLINE_NOTE } from '@core/google/google';
 import { AutoSync } from '@core/auto-sync';
 import { MacList } from '@core/mac-list';
 import { PowerBi } from '@core/powerbi';
@@ -43,7 +43,7 @@ export class App implements OnInit {
   readonly google = inject(Google);
   private readonly autoSync = inject(AutoSync);
   private readonly api = inject(Api);
-  private readonly updater = inject(AppUpdater);
+  readonly updater = inject(AppUpdater);
   readonly shell = inject(Shell);
   /** Applies the accent colour and table sizing the person chose in Settings (it works on creation). */
   readonly theme = inject(Theme);
@@ -277,6 +277,11 @@ export class App implements OnInit {
 
   /** Every table linked to a Google Sheet, for the top bar's Sync. */
   readonly linked = computed(() => this.google.links().length);
+  /** The top bar's Offline note, said in full on hover. */
+  readonly offlineTip = computed(
+    () =>
+      `No internet: the tables show what was last read from Google, saved on this computer.${this.autoSync.on() ? ' They are read again by themselves once the internet is back.' : ' Press Sync once the internet is back.'}`,
+  );
   /** How far Sync (all) is: tables read of tables to read; null when it isn't reading. */
   readonly progress = signal<{ done: number; total: number } | null>(null);
   /** Whether Sync (all) is reading now (a table's own read counts too, so the button doesn't offer a second one). */
@@ -307,7 +312,9 @@ export class App implements OnInit {
     }
     const failed = [...outcomes.values()].filter((outcome): outcome is Error => outcome instanceof Error);
     const read = outcomes.size - failed.length;
-    if (failed.length) {
+    if (!read && failed.length && failed.every((error) => isOffline(error))) {
+      this.toasts.show(`${OFFLINE_NOTE}${this.autoSync.on() ? ' They are read again by themselves once the internet is back.' : ''}`, 'info');
+    } else if (failed.length) {
       this.toasts.error(`${read} of ${outcomes.size} tables read. ${errorText(failed[0])}`);
     } else {
       this.toasts.show(`${read} table${read === 1 ? '' : 's'} read from Google${left ? ` · ${left} open in sheet view left for now` : ''}`, 'ok');

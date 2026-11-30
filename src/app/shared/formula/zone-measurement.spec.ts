@@ -1,5 +1,6 @@
 import type { Column } from '@core/models';
 import columns from '@shared/sheet/fixtures/zone-measurement-columns.json';
+import { parseLinkSource } from '@shared/sheet/columns';
 import { makeSheet } from '@shared/testing/test-helpers';
 import { formatFormulaValue } from './evaluate-formula';
 import { WorkbookFormulas } from './sheet-formulas';
@@ -26,10 +27,10 @@ function measure(typed: Record<string, string>) {
   const sheet = makeSheet(2, 'Zone Measurement', measurement, [row]);
   const book = new WorkbookFormulas([zones, sheet], '2026-11-10');
   const read = (name: string) => formatFormulaValue(book.value(sheet, sheet.rows[0], measurement.find((item) => item.name === name)!));
-  return { area: read('Actual area'), error: read('Measure error'), percent: read('Error %'), zone: read('Zone'), number: read('Zone number') };
+  return { area: read('Actual area'), error: read('Measure error'), percent: read('Error %') };
 }
 
-describe('Zone Measurement: the area, the error and the plot\'s group', () => {
+describe('Zone Measurement: the area, the error and the plot\'s zone', () => {
   it('works the actual area out as width times length', () => {
     expect(measure({ 'Actual width': '12.5', 'Actual length': '8' }).area).toBe('100');
   });
@@ -64,17 +65,16 @@ describe('Zone Measurement: the area, the error and the plot\'s group', () => {
     expect([row.error, row.percent]).toEqual(['6', '']);
   });
 
-  it('reads the zone name and zone number from the plot, never typed', () => {
-    expect(measure({ 'Zone plot': 'A-1-01' })).toMatchObject({ zone: 'Zone A', number: '1' });
-    expect(measure({ 'Zone plot': 'B-3-02' })).toMatchObject({ zone: 'Zone B', number: '3' });
-  });
-
-  it('shows a plot with no zone number as having none, and nothing for a plot that is not in Zones', () => {
-    expect(measure({ 'Zone plot': 'B-NO-NUM' })).toMatchObject({ zone: 'Zone B', number: '' });
-    expect(measure({ 'Zone plot': 'Z-9-99' })).toMatchObject({ zone: '', number: '' });
-  });
-
-  it('shows no group while no plot is picked, rather than the first plot\'s', () => {
-    expect(measure({})).toMatchObject({ zone: '', number: '' });
+  it('picks the zone and the zone number from the Zones table, as the farm sheet has them, and flags one that is not there', () => {
+    const zone = measurement.find((column) => column.name === 'Zone')!;
+    const number = measurement.find((column) => column.name === 'Zone number')!;
+    expect([zone.type, zone.source, number.type, number.source]).toEqual(['link', "'Zones'[Zone]", 'link', "'Zones'[Zone number]"]);
+    const sheet = makeSheet(2, 'Zone Measurement', measurement, [{ [key('Zone plot')]: 'A-1-01', [key('Zone')]: 'Zone A', [key('Zone number')]: '1' }]);
+    const book = new WorkbookFormulas([zones, sheet], '2026-11-10');
+    const problem = (column: Column, value: string) =>
+      book.problem(sheet, { ...sheet.rows[0], data: { ...sheet.rows[0].data, [column.key]: value } }, column, book.linkOptions(parseLinkSource(column.source)));
+    expect([problem(zone, 'Zone A'), problem(zone, 'zone b'), problem(number, '1'), problem(number, '3')]).toEqual([null, null, null, null]);
+    expect(problem(zone, 'Zone Q')).toBe('Not in Zones › Zone');
+    expect(problem(number, '7')).toBe('Not in Zones › Zone number');
   });
 });

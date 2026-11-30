@@ -403,6 +403,8 @@ fn http() -> CmdResult<reqwest::Client> {
     reqwest::Client::builder().timeout(std::time::Duration::from_secs(60)).user_agent("UKMAC Monitoring").build().map_err(err)
 }
 
+// Check for new updates: the manifest is a small JSON that says what the newest package is, and where to get it. The manifest is signed by the same key as the normal updates, so it is not tampered with.
+
 fn manifest_url() -> String {
     std::env::var("UKMAC_UI_MANIFEST_URL").unwrap_or_else(|_| MANIFEST_URL.to_string())
 }
@@ -416,6 +418,7 @@ async fn fetch_manifest() -> CmdResult<Option<Manifest>> {
     let response = response.error_for_status().map_err(err)?;
     Ok(Some(response.json::<Manifest>().await.map_err(err)?))
 }
+
 
 pub async fn look(state: &UiState) -> CmdResult<Look> {
     let running = state.running();

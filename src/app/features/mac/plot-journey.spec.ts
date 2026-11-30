@@ -1,6 +1,6 @@
 import type { Column } from '@core/models';
 import { makeSheet } from '@shared/testing/test-helpers';
-import { buildJourney, foldHarvests, type JourneyEvent } from './plot-journey';
+import { buildJourney, journeyDates, journeyDays, type JourneyEvent } from './plot-journey';
 
 const col = (key: string, name: string, extra: Partial<Column> = {}): Column => ({ key, name, type: 'text', ...extra });
 
@@ -99,40 +99,60 @@ describe('a plot from planting to harvest', () => {
   });
 });
 
-describe('a plot picked many times', () => {
-  const event = (kind: JourneyEvent['kind'], date: string): JourneyEvent => ({ kind, label: kind, icon: '', date, facts: [] });
+describe('a plot a day at a time', () => {
+  const event = (kind: JourneyEvent['kind'], date: string, note = ''): JourneyEvent => ({ kind, label: kind, icon: '', date, facts: note ? [{ name: 'Note', value: note }] : [] });
   const events = [
-    event('progress', '2026-07-01'),
-    event('harvest', '2026-09-01'),
-    event('harvest', '2026-09-10'),
-    event('pruning', '2026-09-12'),
+    event('progress', '2026-06-08', 'a'),
+    event('pruning', '2026-06-08', 'b'),
+    event('harvest', '2026-09-01', 'c'),
+    event('harvest', '2026-09-01', 'd'),
+    event('pruning', '2026-09-01', 'e'),
+    event('harvest', '2026-09-10', 'f'),
     event('harvest', '2026-09-20'),
     event('harvest', '2026-10-01'),
     event('harvest', '2026-10-10'),
-    event('harvest', '2026-10-20'),
+    event('soil', '', 'g'),
   ];
-  const shown = (items: ReturnType<typeof foldHarvests>) => items.map((item) => (item.event ? `${item.event.kind} ${item.event.date}` : `fold ${item.fold!.count}${item.fold!.open ? ' open' : ''}`));
+  const shape = (days: ReturnType<typeof journeyDays>) => days.map((day) => `${day.date || 'no date'}: ${day.types.map((type) => `${type.kind}×${type.rows.length}`).join(' ')}`);
 
-  it('shows its first harvest and its last two, the ones between folded away where they were', () => {
-    expect(shown(foldHarvests(events, false))).toEqual(['progress 2026-07-01', 'harvest 2026-09-01', 'fold 3', 'pruning 2026-09-12', 'harvest 2026-10-10', 'harvest 2026-10-20']);
-  });
-
-  it('shows them all when asked, with the way back where they were folded', () => {
-    expect(shown(foldHarvests(events, true))).toEqual([
-      'progress 2026-07-01',
-      'harvest 2026-09-01',
-      'fold 3 open',
-      'harvest 2026-09-10',
-      'pruning 2026-09-12',
-      'harvest 2026-09-20',
-      'harvest 2026-10-01',
-      'harvest 2026-10-10',
-      'harvest 2026-10-20',
+  it('shows each date once, with every type recorded that day under it, and every harvest (none folded away)', () => {
+    expect(shape(journeyDays(events))).toEqual([
+      '2026-06-08: progress×1 pruning×1',
+      '2026-09-01: harvest×2 pruning×1',
+      '2026-09-10: harvest×1',
+      '2026-09-20: harvest×1',
+      '2026-10-01: harvest×1',
+      '2026-10-10: harvest×1',
+      'no date: soil×1',
     ]);
   });
 
-  it('folds nothing for three harvests or fewer', () => {
-    const few = events.slice(0, 5);
-    expect(shown(foldHarvests(few, false))).toEqual(few.map((item) => `${item.kind} ${item.date}`));
+  it('keeps a type\'s rows of the same day together, each with what it says', () => {
+    const harvests = journeyDays(events)[1].types[0];
+    expect(harvests.rows).toEqual([[{ name: 'Note', value: 'c' }], [{ name: 'Note', value: 'd' }]]);
+  });
+
+  it('shows only what happened on the picked day, by type', () => {
+    expect(shape(journeyDays(events, null, '2026-09-01'))).toEqual(['2026-09-01: harvest×2 pruning×1']);
+    expect(shape(journeyDays(events, null, ''))).toEqual(['no date: soil×1']);
+    expect(journeyDays(events, null, '2026-01-01')).toEqual([]);
+  });
+
+  it('shows only the picked type, on every day or on the picked one', () => {
+    expect(shape(journeyDays(events, 'pruning'))).toEqual(['2026-06-08: pruning×1', '2026-09-01: pruning×1']);
+    expect(shape(journeyDays(events, 'pruning', '2026-09-01'))).toEqual(['2026-09-01: pruning×1']);
+    expect(journeyDays(events, 'soil', '2026-09-01')).toEqual([]);
+  });
+
+  it('offers each day that has rows, in order, with how many', () => {
+    expect(journeyDates(events)).toEqual([
+      { date: '2026-06-08', count: 2 },
+      { date: '2026-09-01', count: 3 },
+      { date: '2026-09-10', count: 1 },
+      { date: '2026-09-20', count: 1 },
+      { date: '2026-10-01', count: 1 },
+      { date: '2026-10-10', count: 1 },
+      { date: '', count: 1 },
+    ]);
   });
 });

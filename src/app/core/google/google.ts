@@ -69,6 +69,11 @@ export class Google {
   readonly syncing = signal<ReadonlySet<number>>(new Set());
   /** Tables whose last read failed (by sheet id), with why: kept until a read of it works, for the notifications. */
   readonly failures = signal<ReadonlyMap<number, string>>(new Map());
+  /**
+   * Google couldn't be reached at the last try (no internet). The tables keep showing what was last read, which is saved on
+   * this computer; the next call that reaches Google ends it. Set by what Google calls do, not the browser's online flag.
+   */
+  readonly offline = signal(false);
 
   readonly signedIn = computed(() => this.status()?.signedIn ?? false);
   private started = false;
@@ -198,11 +203,19 @@ export class Google {
 
   private async guard<T>(work: () => Promise<T>): Promise<T> {
     try {
-      return await work();
+      const done = await work();
+      this.reached();
+      return done;
     } catch (error) {
+      this.reached(error);
       void this.refreshStatus();
       throw error;
     }
+  }
+
+  /** Notes how a call to Google went: one that got an answer (even a no) ends `offline`, one that couldn't reach it starts it. */
+  reached(error?: unknown) {
+    this.offline.set(error !== undefined && isOffline(error));
   }
 
   listSheets(query: string) {
@@ -409,7 +422,8 @@ export class Google {
       if (outcome.truncated) this.toasts.show('The Google tab has more rows than the app takes at a time (5000): the first 5000 were read.', 'info');
       return true;
     } catch (error) {
-      this.toasts.error(errorText(error));
+      if (isOffline(error)) this.toasts.show(OFFLINE_NOTE, 'info');
+      else this.toasts.error(errorText(error));
       return false;
     }
   }
@@ -448,6 +462,19 @@ export class Google {
     return new Date(then).toLocaleDateString('en-GB', { timeZone: 'Asia/Phnom_Penh' });
   }
 }
+
+/** What the backend says when Google couldn't be reached at all (src-tauri/src/services/google.rs `net`): no internet, not a no. */
+const NO_NETWORK = [/can.t reach google/i, /didn.t answer in time/i, /couldn.t talk to google/i];
+
+/** Whether an error (or its text) means Google couldn't be reached (no internet), rather than that it refused or the tab is wrong. */
+export function isOffline(error: unknown): boolean {
+  if (error === null || error === undefined) return false;
+  const text = errorText(error);
+  return NO_NETWORK.some((words) => words.test(text));
+}
+
+/** Told when a read finds no internet: nothing is lost, the tables keep what was last read. */
+export const OFFLINE_NOTE = 'No internet: the tables keep what was last read from Google, saved on this computer.';
 
 /** The setting that keeps a table the person disconnected from being linked again by the app itself. */
 export function noAutoLink(sheetId: number) {

@@ -233,6 +233,12 @@ a.crumb-item:hover {
   color: var(--accent);
 }
 
+/* No internet: said quietly, the tables still show what was last read. */
+.sync.is-offline {
+  cursor: default;
+  white-space: nowrap;
+}
+
 .toasts {
   position: fixed;
   bottom: 20px;

@@ -788,15 +788,9 @@ fn zone_measurement_columns() -> Vec<Column> {
     let size = |name: &str, unit: &str| with_unit(between(number(name), Some(0.0), None), unit);
     vec![
         required(link("Zone plot", ZONE_SOURCE)),
-        // The plot's group, from the Zones table: nothing is typed here.
-        formula(
-            "Zone",
-            r#"=IF([Zone plot]="","",LOOKUP('Zones'[Zone],'Zones'[Plot],[Zone plot],""))"#,
-        ),
-        formula(
-            "Zone number",
-            r#"=IF([Zone plot]="","",LOOKUP('Zones'[Zone number],'Zones'[Plot],[Zone plot],""))"#,
-        ),
+        // The plot's zone and zone number, picked from the Zones table (the farm sheet's "Zone name" and "Zone #").
+        also_called(link("Zone", "'Zones'[Zone]"), &["Zone name"]),
+        also_called(link("Zone number", "'Zones'[Zone number]"), &["Zone #", "Zone no"]),
         size("Area in plan", "m²"),
         also_called(size("Actual width", "m"), &["Width", "Width (m)"]),
         also_called(size("Actual length", "m"), &["Length", "Length (m)"]),
@@ -1621,11 +1615,15 @@ mod tests {
             ]
         );
         let by = |name: &str| columns.iter().find(|c| c.name == name).unwrap();
-        // The plot is the record (required, picked from Zones); its zone name and number are its group, read, never typed.
+        // The plot is the record (required, picked from Zones); its zone and zone number are picked from Zones too, and answer
+        // to the farm sheet's "Zone name" and "Zone #".
         assert!(by("Zone plot").required);
         assert_eq!(by("Zone plot").source.as_deref(), Some("'Zones'[Plot]"));
-        assert_eq!(by("Zone").col_type, "formula");
-        assert_eq!(by("Zone number").col_type, "formula");
+        assert_eq!((by("Zone").col_type.as_str(), by("Zone").source.as_deref()), ("link", Some("'Zones'[Zone]")));
+        assert_eq!((by("Zone number").col_type.as_str(), by("Zone number").source.as_deref()), ("link", Some("'Zones'[Zone number]")));
+        assert!(by("Zone").formula.is_none() && by("Zone number").formula.is_none());
+        assert_eq!(by("Zone").aliases, ["Zone name"]);
+        assert_eq!(by("Zone number").aliases, ["Zone #", "Zone no"]);
         // Typed: the plan and the two measures, never below zero (the design's CHECK >= 0). Worked out: the rest.
         for name in ["Area in plan", "Actual width", "Actual length"] {
             assert_eq!(by(name).col_type, "number", "{name}");

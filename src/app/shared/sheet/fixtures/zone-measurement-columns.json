@@ -7,18 +7,25 @@
     "type": "link"
   },
   {
-    "formula": "=IF([Zone plot]=\"\",\"\",LOOKUP('Zones'[Zone],'Zones'[Plot],[Zone plot],\"\"))",
+    "aliases": [
+      "Zone name"
+    ],
     "key": "c2",
     "name": "Zone",
     "required": false,
-    "type": "formula"
+    "source": "'Zones'[Zone]",
+    "type": "link"
   },
   {
-    "formula": "=IF([Zone plot]=\"\",\"\",LOOKUP('Zones'[Zone number],'Zones'[Plot],[Zone plot],\"\"))",
+    "aliases": [
+      "Zone #",
+      "Zone no"
+    ],
     "key": "c3",
     "name": "Zone number",
     "required": false,
-    "type": "formula"
+    "source": "'Zones'[Zone number]",
+    "type": "link"
   },
   {
     "key": "c4",

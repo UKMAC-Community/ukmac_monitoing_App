@@ -35,15 +35,19 @@ fn data_folder(identifier: &str) -> Option<std::path::PathBuf> {
 pub fn run() {
     // The screens the window is given: those inside the app, or a newer package kept by a UI-only update (services/ui_update.rs).
     let mut context = tauri::generate_context!();
-    let ui_folder = data_folder(&context.config().identifier).unwrap_or_else(|| std::env::temp_dir().join("ukmac-ui")).join("ui");
-    let chosen = services::ui_update::choose(&ui_folder, services::ui_update::BINARY, services::ui_update::NATIVE);
+    let identifier = context.config().identifier.clone();
+    // UKMAC Dev (services/edition.rs) never updates itself: no screens from a UI-only update, no updater.
+    let dev = services::edition::is_dev(&identifier);
+    let ui_folder = data_folder(&identifier).unwrap_or_else(|| std::env::temp_dir().join("ukmac-ui")).join("ui");
+    let chosen = if dev { None } else { services::ui_update::choose(&ui_folder, services::ui_update::BINARY, services::ui_update::NATIVE) };
     let started_on = chosen.as_ref().map(|active| active.version.clone());
     let layer = services::ui_update::Layer::install(&mut context, chosen);
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .manage(services::ui_update::UiState::new(ui_folder, layer))
-        .plugin(tauri_plugin_dialog::init())
-        // In-app updates: check the releases page, verify the signature, install, relaunch.
-        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init());
+    // In-app updates: check the releases page, verify the signature, install, relaunch. Not in Dev: the release is UKMAC.
+    let builder = if dev { builder } else { builder.plugin(tauri_plugin_updater::Builder::new().build()) };
+    builder
         .plugin(tauri_plugin_process::init())
         .setup(move |app| {
             // Opened on a package of screens: give it a few seconds to start, else go back to the app's own.
@@ -60,6 +64,14 @@ pub fn run() {
             // The database: this computer's, in the app's data folder.
             let folder = app.path().app_data_dir()?;
             std::fs::create_dir_all(&folder)?;
+            // Dev's first start: it opens on a copy of UKMAC's data. If that can't be made, Dev starts empty.
+            if dev {
+                if let Some(main) = folder.parent().map(|base| base.join(services::edition::main_identifier(&identifier))) {
+                    if let Err(error) = services::edition::seed_from_main(&folder, &main) {
+                        eprintln!("UKMAC Dev could not copy UKMAC's data: {error}");
+                    }
+                }
+            }
             let path = folder.join("ukmac.db");
             let conn = db::open(&path)?;
             // Google sign-in: its client and tokens are kept beside the database, not in it.
@@ -146,6 +158,7 @@ pub fn run() {
             commands::assistant::assistant_remove,
             commands::assistant::assistant_ask,
             commands::ui_update::ui_update_look,
+            commands::ui_update::is_dev_app,
             commands::ui_update::ui_update_install,
             commands::ui_update::ui_update_apply,
             commands::ui_update::ui_booted,
