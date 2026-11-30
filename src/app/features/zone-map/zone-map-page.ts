@@ -12,6 +12,8 @@ import { paler } from '@shared/map/plot-stack';
 import { Modal } from '@shared/ui/modal';
 import { Api, errorText } from '@core/api';
 import { Google } from '@core/google/google';
+import { Rights, tablesNotInRole } from '@core/rights';
+import { NoTablesNote } from '@features/mac/no-tables-note';
 import { Toasts } from '@core/toast';
 import { baseName } from '@core/paths';
 import { safeFileName } from '@shared/excel/exceljs';
@@ -64,7 +66,7 @@ interface PaletteItem {
  */
 @Component({
   selector: 'app-zone-map-page',
-  imports: [RouterLink, Icon, MacMap3d, Farm3d, Modal, GoogleLinkDialog, JourneyView],
+  imports: [RouterLink, Icon, MacMap3d, Farm3d, Modal, GoogleLinkDialog, JourneyView, NoTablesNote],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (store.mac(); as mac) {
@@ -86,7 +88,10 @@ interface PaletteItem {
 
       <div class="page">
 
-        @if (!layout().cells.length) {
+        @if (!layout().cells.length && noTables()) {
+          <!-- The person's role doesn't include this farm's tables, the Zones table among them: said plainly, no prompt to fill it. -->
+          <app-no-tables-note />
+        } @else if (!layout().cells.length) {
           <div class="card empty">
             <strong>No zone layout yet</strong>
             <p>Fill the Zones table's Zone number, Row and Column to see the plots here.</p>
@@ -263,7 +268,9 @@ interface PaletteItem {
                   <div class="details-head">
                     <h3>{{ cell.usage === 'normal' ? cell.plot : cell.label }}</h3>
                     @if (!editing()) {
-                      <button type="button" class="btn btn-secondary btn-sm" (click)="openForm(cell)"><app-icon name="edit" [size]="13" /> Edit plot</button>
+                      @if (rights.open().canEditRows) {
+                        <button type="button" class="btn btn-secondary btn-sm" (click)="openForm(cell)"><app-icon name="edit" [size]="13" /> Edit plot</button>
+                      }
                       <button type="button" class="icon-btn details-x" title="Hide the details" aria-label="Hide the details" (click)="detailsOpen.set(false)"><app-icon name="x" [size]="14" /></button>
                     }
                   </div>
@@ -567,6 +574,10 @@ export class ZoneMapPage {
   }
 
   readonly google = inject(Google);
+  /** What the person's role lets them do on this farm: changing a plot changes a row of its Zones table. */
+  readonly rights = inject(Rights);
+  /** A farm the person sees without its tables (their role doesn't include them). */
+  readonly noTables = computed(() => tablesNotInRole(this.store.mac(), this.store.sheets().length));
   /** What the page is called: the name given in its settings, else Zone Map. */
   private readonly nameVersion = signal(0);
   readonly pageName = computed(() => {
@@ -774,7 +785,7 @@ export class ZoneMapPage {
 
   openForm(cell: ZoneCell) {
     const sheet = this.zonesSheet();
-    if (!sheet) return;
+    if (!sheet || !this.rights.open().canEditRows) return;
     this.form.set(formOf(cell, statusNameOf(sheet, Number(cell.id))));
     this.formCell.set(cell);
   }
@@ -790,16 +801,27 @@ export class ZoneMapPage {
     if (!sheet || this.problem()) return;
     const cell = this.formCell();
     const outline = this.creating();
+    const form = this.form();
     this.closeForm();
     if (cell) {
-      await this.store.updateCells(sheet.sheetId, plotChanges(sheet, Number(cell.id), this.form()));
+      // Refused (the store's toast says why): the form opens again with what was typed, the plot as the server has it.
+      if (!(await this.store.updateCells(sheet.sheetId, plotChanges(sheet, Number(cell.id), form)))) {
+        this.form.set(form);
+        this.formCell.set(cell);
+      }
       return;
     }
-    const row = outline && newPlotCells(sheet, this.form(), outline);
+    const row = outline && newPlotCells(sheet, form, outline);
     if (!row) return;
-    const [added] = await this.store.addRows(sheet.sheetId, [row]);
-    // The new plot is the one picked, so it can be reshaped or edited straight away.
-    if (added) this.selectedId.set(String(added.rowId));
+    try {
+      const [added] = await this.store.addRows(sheet.sheetId, [row]);
+      // The new plot is the one picked, so it can be reshaped or edited straight away.
+      if (added) this.selectedId.set(String(added.rowId));
+    } catch (error) {
+      this.toasts.error(`Not saved: ${errorText(error)}`);
+      this.form.set(form);
+      this.creating.set(outline);
+    }
   }
 
   // ---- Drag a Plot, Greenhouse or Other from the side onto the satellite, then drag its corners to the real size ----
@@ -895,11 +917,13 @@ export class ZoneMapPage {
 
   /** Editing the satellite: reshaping the plots there, or drawing a new one (needs the Zones table). */
   canEdit(mac: { latitude: number | null; longitude: number | null }) {
-    return this.hasMap(mac) && !!this.zonesSheet();
+    return this.hasMap(mac) && !!this.zonesSheet() && this.rights.open().canEditRows;
   }
   /** The view to go back to when editing ends (shapes are edited on the satellite, whichever view began it). */
   private viewBeforeEdit: ZoneMapView = 'satellite';
   startEdit() {
+    // The plots are rows of the Zones table: only for a role that may change rows.
+    if (!this.rights.open().canEditRows) return;
     this.viewBeforeEdit = this.view();
     this.view.set('satellite');
     // Shapes are edited with every plot there.

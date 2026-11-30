@@ -67,6 +67,11 @@ export interface Mac {
   updatedAt: string;
   sheetCount: number;
   rowCount: number;
+  /**
+   * What the signed-in person may do on this farm (server version, docs/SERVER.md): `admin` or `developer` (the account's
+   * role, for people who see every farm), else the farm's own role, `manager`, `farm_staff` or `visitor`. Null: not known.
+   */
+  myRole: string | null;
 }
 
 export interface MacInput {
@@ -92,6 +97,11 @@ export interface Row {
   importId: number | null;
   createdAt: string;
   updatedAt: string;
+  /** The server's version of the row (it goes up with each change); 0 for a row not saved yet. */
+  version: number;
+  /** Who added the row and who changed it last (their email), as the server says. */
+  createdBy: string | null;
+  updatedBy: string | null;
 }
 
 export interface Sheet {
@@ -134,6 +144,8 @@ export interface CellChange {
   rowId: number;
   key: string;
   value: string | null;
+  /** The row's version the edit was made on (the server refuses it if the row changed since). Filled in by WorkbookStore. */
+  version?: number;
 }
 
 /** What a saved MAC file holds, and whether this computer already has that MAC (src-tauri/src/macfile.rs). */
@@ -374,4 +386,37 @@ export interface AssistantProgress {
   phase: 'engine' | 'model' | 'check';
   done: number;
   total: number;
+}
+
+// ------------------------------------------------------------- the UKMAC server (docs/SERVER.md)
+
+/** The account signed in to the UKMAC server. */
+export interface ServerAccount {
+  userId: number;
+  email: string;
+  fullName: string;
+  role: 'admin' | 'developer' | 'user';
+}
+
+/** Where the sign-in to the UKMAC server stands, and how the last pull went. */
+export interface ServerStatus {
+  /** The server address last used (kept after sign-out). */
+  url: string | null;
+  signedIn: boolean;
+  account: ServerAccount | null;
+  /** UTC, `YYYY-MM-DD HH:MM:SS`. */
+  lastPullAt: string | null;
+  /** The last pull's problem, in plain words. */
+  lastError: string | null;
+}
+
+/** What a pull brought from the server into the copy on this computer. */
+export interface PullReport {
+  macs: number;
+  sheets: number;
+  rows: number;
+  removed: number;
+  /** UTC, `YYYY-MM-DD HH:MM:SS`. */
+  at: string;
+  problems: string[];
 }

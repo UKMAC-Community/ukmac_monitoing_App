@@ -66,6 +66,26 @@ export type ColumnRequest =
   | { action: 'delete'; indexes: number[] }
   | { action: 'move'; order: number[] };
 
+/**
+ * What the person may change in the grid (their role on the farm, docs/SERVER.md). Without `editRows` the grid is read only:
+ * nothing can be typed, pasted, cleared, filled, inserted, deleted or moved, only looked at, selected and copied.
+ */
+export interface EngineRights {
+  editRows: boolean;
+  deleteRows: boolean;
+  moveRows: boolean;
+  changeColumns: boolean;
+}
+
+/** Everything may be changed (the default). */
+export const EDIT_ALL: EngineRights = { editRows: true, deleteRows: true, moveRows: true, changeColumns: true };
+
+/** What the grid says when something the role doesn't allow is tried. */
+export const READ_ONLY_HINT = 'Your role on this farm lets you read this table, not change it.';
+const NO_COLUMNS_HINT = "Your role on this farm doesn't let you change the table's columns.";
+const NO_DELETE_HINT = "Your role on this farm doesn't let you delete rows.";
+const NO_MOVE_HINT = "Your role on this farm doesn't let you change the rows' order.";
+
 export interface EngineHooks {
   /** A value, a row or the rows' order changed in the table's tab (typing, paste, fill, undo, sort…). */
   changed(): void;
@@ -132,6 +152,25 @@ const CLEARS = new Set([
   'sheet.command.clear-selection-content',
   'sheet.command.clear-selection-all',
 ]);
+/** Everything that changes what is in the cells or which rows there are: refused in a read-only grid. */
+const CELL_CHANGES = new Set([
+  'sheet.command.paste',
+  'sheet.command.paste-value',
+  'sheet.command.paste-format',
+  'sheet.command.paste-col-width',
+  'sheet.command.paste-besides-border',
+  'sheet.command.paste-by-short-key',
+  'univer.command.paste',
+  'sheet.command.cut',
+  'univer.command.cut',
+  'sheet.command.auto-fill',
+  // A pick from a list's dropdown (a choice, Yes/No or link column) is set this way, not typed.
+  'sheet.command.set-range-values',
+  'sheet.command.clear-selection-content',
+  'sheet.command.clear-selection-all',
+  'sheet.command.clear-selection-format',
+  'sheet.command.sort-range',
+]);
 /** Univer's own list editor (a list's Edit): a column's list is its type's, changed in Edit column. */
 const VALIDATION_PANELS = new Set([
   'data-validation.operation.open-validation-panel',
@@ -196,6 +235,8 @@ export class SheetEngine {
   private installed = false;
   private readonly disposables: IDisposable[] = [];
   private readonly invalidCache = new Map<string, boolean>();
+  /** What the person may change (all, until told otherwise). */
+  private rights: EngineRights = { ...EDIT_ALL };
 
   constructor(
     container: HTMLElement,
@@ -252,7 +293,30 @@ export class SheetEngine {
       this.installed = true;
       this.install();
     }
+    this.applyEditable();
     this.labelsStyled = this.styleLabels();
+  }
+
+  /** What the person may change from now on (their role on the farm). */
+  setRights(rights: EngineRights) {
+    this.rights = { ...rights };
+    this.applyEditable();
+  }
+
+  get readOnly() {
+    return !this.rights.editRows;
+  }
+
+  /**
+   * Univer's own lock on the workbook too, as a second guard behind the ones below (it is the workbook's, so it is set again
+   * for each table opened).
+   */
+  private applyEditable() {
+    try {
+      this.workbook?.setEditable(this.rights.editRows);
+    } catch {
+      // The guards below still hold.
+    }
   }
 
   get gridPlan() {
@@ -682,8 +746,16 @@ export class SheetEngine {
         if (row < p.recordsFrom) {
           // The header and the formula row are the columns': changed in the column's own dialog.
           params.cancel = true;
+          if (!this.rights.changeColumns) {
+            this.hooks.blocked(this.rights.editRows ? NO_COLUMNS_HINT : READ_ONLY_HINT);
+            return;
+          }
           if (column < p.spareFrom) this.hooks.column({ action: 'edit', index: column });
           else this.hooks.column({ action: 'insert', index: p.spareFrom, beside: null });
+          return;
+        }
+        if (!this.rights.editRows) {
+          block(params, READ_ONLY_HINT);
           return;
         }
         if (column >= p.spareFrom) {
@@ -714,6 +786,29 @@ export class SheetEngine {
         if (params.unitId && params.unitId !== this.workbook.getId()) return;
         if (params.subUnitId && params.subUnitId !== DATA_SHEET_ID) return;
         const id = event.id;
+
+        // What the person's role doesn't allow, refused before Univer does it (one hint, not one per key).
+        const columnChange =
+          VALIDATION_PANELS.has(id) || COLUMN_INSERTS.has(id) || COLUMN_REMOVES.has(id) || id === COLUMN_MOVE;
+        if (!this.rights.changeColumns && columnChange) {
+          block(event, this.rights.editRows ? NO_COLUMNS_HINT : READ_ONLY_HINT);
+          return;
+        }
+        if (
+          !this.rights.editRows &&
+          (CELL_CHANGES.has(id) || ROW_INSERTS.has(id) || ROW_REMOVES.has(id) || id === ROW_MOVE || SHIFTS.has(id) || MERGES.has(id))
+        ) {
+          block(event, READ_ONLY_HINT);
+          return;
+        }
+        if (!this.rights.deleteRows && ROW_REMOVES.has(id)) {
+          block(event, NO_DELETE_HINT);
+          return;
+        }
+        if (!this.rights.moveRows && id === ROW_MOVE) {
+          block(event, NO_MOVE_HINT);
+          return;
+        }
 
         if (VALIDATION_PANELS.has(id)) {
           event.cancel = true;
@@ -875,6 +970,8 @@ export class SheetEngine {
         const sheet = this.worksheet();
         if (!p || !sheet) return;
         if (event.id === COLUMN_WIDTH) {
+          // Seen, not kept: a column's width is the table's, changed only by a role that may change its columns.
+          if (!this.rights.changeColumns) return;
           for (const range of params.ranges ?? []) {
             for (let c = range.startColumn; c <= range.endColumn && c < p.spareFrom; c += 1) {
               this.hooks.resized(c, Math.round(sheet.getColumnWidth(c)));

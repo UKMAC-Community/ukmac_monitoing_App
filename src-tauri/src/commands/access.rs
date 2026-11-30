@@ -11,6 +11,10 @@ pub fn unowned_macs(
     db: tauri::State<'_, crate::db::Db>,
     google: tauri::State<'_, GoogleState>,
 ) -> CmdResult<Vec<Unowned>> {
+    // The server version: the server decides who has which MAC; none here are nobody's.
+    if crate::services::server::SERVER_VERSION {
+        return Ok(Vec::new());
+    }
     require(&google)?;
     let conn = db.conn.lock().map_err(err)?;
     unowned(&conn)
@@ -24,6 +28,9 @@ pub fn claim_macs(
     google: tauri::State<'_, GoogleState>,
     mac_ids: Vec<i64>,
 ) -> CmdResult<usize> {
+    if crate::services::server::SERVER_VERSION {
+        return Err(crate::services::server::NO_CLAIMS.into());
+    }
     let email = require(&google)?;
     let conn = db.conn.lock().map_err(err)?;
     let mut taken = 0;

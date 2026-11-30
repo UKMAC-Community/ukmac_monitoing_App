@@ -139,6 +139,8 @@ fn next_key_after(columns: &[Column]) -> i64 {
         .map_or(1, |highest| highest + 1)
 }
 
+// Used by the Google version (branch `main`) only; kept so merges from `main` stay easy.
+#[cfg_attr(not(test), allow(dead_code))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn insert_sheet(
     tx: &Transaction,
@@ -247,6 +249,8 @@ pub(crate) fn rewrite_columns(columns: &mut [Column], rewrite: &dyn Fn(&str) -> 
     changed
 }
 
+// Used by the Google version (branch `main`) only; kept so merges from `main` stay easy.
+#[allow(dead_code)]
 pub(crate) fn store_columns(conn: &Connection, sheet_id: i64, columns: &[Column]) -> CmdResult<()> {
     conn.execute(
         "UPDATE sheets SET columns = ?2, updated_at = datetime('now') WHERE sheet_id = ?1",

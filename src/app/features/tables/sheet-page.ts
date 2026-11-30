@@ -26,6 +26,9 @@ import { TableDialog } from './table-dialog';
 import { Api, errorText } from '@core/api';
 import { Google } from '@core/google/google';
 import { AutoSync } from '@core/auto-sync';
+import { SERVER_EDITION } from '@core/edition';
+import { Rights } from '@core/rights';
+import { ServerSync } from '@core/server-sync';
 import type { Column, ImportRecord, RetiredColumn, Row, SheetWithRows } from '@core/models';
 import { Shell } from '@core/shell';
 import { Toasts } from '@core/toast';
@@ -53,6 +56,11 @@ export class SheetPage {
   readonly store = inject(WorkbookStore);
   readonly google = inject(Google);
   private readonly autoSync = inject(AutoSync);
+  private readonly serverSync = inject(ServerSync);
+  /** What the person's role lets them do on this farm (the server version; everything otherwise). */
+  readonly rights = inject(Rights).open;
+  /** The server version: Excel import is back on the table's page (the Google import is not there). */
+  readonly serverEdition = SERVER_EDITION;
   private readonly api = inject(Api);
   private readonly toasts = inject(Toasts);
   private readonly router = inject(Router);
@@ -77,8 +85,13 @@ export class SheetPage {
   clearGap() {
     void this.router.navigate([], { queryParams: { gap: null }, queryParamsHandling: 'merge', replaceUrl: true });
   }
-  readonly mode = computed<'table' | 'dashboard' | 'sheet'>(() => (this.view() === 'dashboard' ? 'dashboard' : this.view() === 'sheet' ? 'sheet' : 'table'));
+  /** The dashboard's editor saves the table's dashboard: only for a role that may change the table (else its page). */
+  readonly mode = computed<'table' | 'dashboard' | 'sheet'>(() =>
+    this.view() === 'dashboard' && this.rights().canChangeStructure ? 'dashboard' : this.view() === 'sheet' ? 'sheet' : 'table',
+  );
   readonly sheet = computed(() => this.store.sheet(Number(this.sheetId())));
+  /** The table open in the sheet view for a role that may edit it (its id), else null. */
+  private readonly editingInSheet = computed(() => (this.mode() === 'sheet' && this.rights().canEditRows ? (this.sheet()?.sheetId ?? null) : null));
 
   /** The table's empty columns: nothing entered in any row. */
   readonly emptyKeys = computed(() => {
@@ -236,7 +249,8 @@ export class SheetPage {
   /** Whether the offer to bring the table up to date is shown on the table's page. */
   readonly offerShown = computed(() => {
     const key = this.offerKey();
-    if (!key || this.hiddenOffers().has(key)) return false;
+    // Bringing a table up to date changes its columns: only offered to a role that may.
+    if (!key || this.hiddenOffers().has(key) || !this.rights().canChangeStructure) return false;
     try {
       return localStorage.getItem(key) !== 'hidden';
     } catch {
@@ -295,6 +309,12 @@ export class SheetPage {
       const sheet = this.sheet();
       if (this.mode() === 'sheet' && sheet) onCleanup(this.autoSync.hold(sheet.sheetId));
     });
+    // Nor pulled from the UKMAC server while it can be edited there: the rows read again under the editor could send what it
+    // showed before over someone else's change. Pulls wait until it is closed (read only, nothing is sent, so nothing waits).
+    // (Keyed on the table's id only: its rows changing as they are saved must not let go and take hold again.)
+    effect((onCleanup) => {
+      if (this.editingInSheet() !== null) onCleanup(this.serverSync.hold());
+    });
     inject(DestroyRef).onDestroy(() => shell.leaveSheet());
     // The template this table was made from, so the columns it has gained since can be offered (a table that wasn't: none).
     effect(() => {
@@ -325,6 +345,8 @@ export class SheetPage {
       const sheet = this.sheet();
       const offer = this.templateOffer();
       if (!sheet?.templateKey || !offer || upgraded.has(sheet.sheetId) || this.store.loading() || this.mode() !== 'table') return;
+      // It changes the table's columns: never for a role that may not.
+      if (!this.rights().canChangeStructure) return;
       if (!upgradesItself(sheet.columns, sheet.rows.length, this.templateColumns(), this.templateRetired())) return;
       upgraded.add(sheet.sheetId);
       untracked(() => void this.addTemplateColumns({ ask: false }));
@@ -609,6 +631,10 @@ export class SheetPage {
   columnRequest(request: ColumnRequest) {
     const sheet = this.sheet();
     if (!sheet) return;
+    if (!this.rights().canChangeStructure) {
+      this.toasts.show("Your role on this farm doesn't let you change the table's columns.", 'info');
+      return;
+    }
     switch (request.action) {
       case 'edit': {
         const column = sheet.columns[request.index];
@@ -756,7 +782,9 @@ export class SheetPage {
     this.matchFirst = false;
   }
 
+  /** An Excel file from this computer, into this table: checked row by row before anything is saved (the import's own steps). */
   async pickImport() {
+    if (!this.rights().canImport) return;
     const path = await this.api.pickExcelFile();
     if (!path) return;
     try {
@@ -776,8 +804,8 @@ export class SheetPage {
       label: 'Undo',
       run: () => void this.undoLastImport(),
     });
-    // Imported from a Google Sheet tab and asked to stay connected: the link keeps the column matches.
-    if (connect && headerMap && sheet) {
+    // Imported from a Google Sheet tab and asked to stay connected: the link keeps the column matches (not in the server version).
+    if (connect && headerMap && sheet && !SERVER_EDITION) {
       this.google
         .connectTable(sheet.sheetId, { spreadsheetId: connect.spreadsheetId, spreadsheetTitle: connect.spreadsheetTitle, tabTitle: connect.tabTitle, headerMap, layout }, count)
         .then(() => this.toasts.show(`Connected to “${connect.spreadsheetTitle} › ${connect.tabTitle}”. Press Sync to read it again.`))
@@ -801,7 +829,7 @@ export class SheetPage {
 
   async undoImport(record: ImportRecord, ask = true) {
     const sheet = this.sheet();
-    if (!sheet) return;
+    if (!sheet || !this.rights().canImport) return;
     if (ask && !(await this.api.confirm(`Take out the ${record.rowsLeft} rows ${record.fileName} brought in?`, 'Undo import', 'Take them out'))) return;
     try {
       const removed = await this.store.undoImport(sheet.sheetId, record.importId);
@@ -831,6 +859,7 @@ export class SheetPage {
   // --------------------------------------------------------------- table
 
   async deleteTable(sheet: SheetWithRows) {
+    if (!this.rights().canChangeStructure) return;
     const links = this.store
       .sheets()
       .filter((other) => other.sheetId !== sheet.sheetId)

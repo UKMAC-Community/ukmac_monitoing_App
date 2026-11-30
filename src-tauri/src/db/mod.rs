@@ -1,13 +1,15 @@
 //! The local database: one SQLite file in the app's data folder
-//! (`~/Library/Application Support/com.ukmac.monitoring/ukmac.db`).
+//! (`~/Library/Application Support/com.ukmac.monitoring/`). The server version (branch `server_main`)
+//! keeps its copy of what the server lets the signed-in person see in `server.db` (`open_server`);
+//! the Google version's `ukmac.db` (`open`) is never opened by it.
 //!
-//! There is no server: a MAC (farm), its tables and their rows all live
-//! here. A table is sheet-like — its columns are a JSON list on the table,
+//! A MAC (farm), its tables and their rows all live here. A table is sheet-like — its columns are a JSON list on the table,
 //! a row's cells a JSON object keyed by column key (`c1`, `c2`, …; a key is
 //! never given twice, so renaming or moving a column keeps its data).
 //!
 //! The queries the commands share live beside it: `macs`, `sheets`, `rows`, and `ids` (automatic row numbers).
 
+pub mod copy;
 pub mod ids;
 pub mod macs;
 pub mod rows;
@@ -127,16 +129,39 @@ const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE google_links ADD COLUMN origin TEXT;
     "#,
+    // 7: the server version's copy (services/server.rs): a row's version on the server and who entered and last changed it
+    // (emails), and the signed-in person's role in each MAC.
+    r#"
+    ALTER TABLE sheet_rows ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE sheet_rows ADD COLUMN created_by TEXT;
+    ALTER TABLE sheet_rows ADD COLUMN updated_by TEXT;
+    ALTER TABLE macs ADD COLUMN my_role TEXT;
+    "#,
 ];
 
-pub fn open(path: &Path) -> rusqlite::Result<Connection> {
-    let mut conn = Connection::open(path)?;
+fn connect(path: &Path) -> rusqlite::Result<Connection> {
+    let conn = Connection::open(path)?;
     conn.execute_batch(
         "PRAGMA journal_mode = WAL;
          PRAGMA synchronous = NORMAL;
          PRAGMA foreign_keys = ON;
          PRAGMA busy_timeout = 5000;",
     )?;
+    Ok(conn)
+}
+
+/// The server version's local copy (`server.db`): the schema only. The server owns the tables' structure and
+/// numbers the IDs, so nothing here brings tables up to date or numbers rows (what `open` does for `ukmac.db`).
+pub fn open_server(path: &Path) -> rusqlite::Result<Connection> {
+    let mut conn = connect(path)?;
+    migrate(&mut conn)?;
+    Ok(conn)
+}
+
+/// The Google version's `ukmac.db` (branch `main`). The server version never opens it; kept so merges from `main` stay easy.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn open(path: &Path) -> rusqlite::Result<Connection> {
+    let mut conn = connect(path)?;
     migrate(&mut conn)?;
     // Tables made by an earlier version take the template's new columns, their Google links matched to them (once per update).
     // It never keeps the app from opening (the updater lives in the app): what fails is rolled back and tried at the next start.

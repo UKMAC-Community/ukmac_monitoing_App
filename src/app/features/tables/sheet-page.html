@@ -12,16 +12,26 @@
     <div class="title">
       <h1>{{ sheet.title }}</h1>
       <span class="muted">· {{ store.mac()?.macName }}</span>
-      <button type="button" class="icon-btn is-quiet is-sm" title="Table settings" (click)="settingsOpen.set(true)">
-        <app-icon name="settings" [size]="15" />
-      </button>
+      @if (rights().canChangeStructure) {
+        <button type="button" class="icon-btn is-quiet is-sm" title="Table settings" (click)="settingsOpen.set(true)">
+          <app-icon name="settings" [size]="15" />
+        </button>
+      }
     </div>
     <div class="head-actions">
       @if (mode() === 'dashboard') {
         <button type="button" class="btn btn-primary btn-sm" (click)="setMode('table')"><app-icon name="check" /> Done</button>
       } @else {
+      @if (mode() === 'sheet' && !rights().canEditRows) {
+        <span class="badge neutral" title="Your role on this farm lets you read this table, not change it">Read only</span>
+      }
       @if (mode() === 'sheet' && problemCount()) {
         <span class="badge danger" title="Cells drawn red don't fit their column: a number, a date, a value from the list"><app-icon name="alert" /> {{ problemCount() }} cell{{ problemCount() === 1 ? '' : 's' }} to check</span>
+      }
+      @if (serverEdition && rights().canImport && mode() === 'table') {
+        <button type="button" class="btn btn-secondary btn-sm" [disabled]="busy()" (click)="pickImport()" title="Rows from an Excel file, checked before they're saved">
+          <app-icon name="upload" /> Import
+        </button>
       }
       <button type="button" class="btn btn-secondary btn-sm" (click)="toggleExport($event)" [attr.aria-expanded]="exportMenu() !== null">
         <app-icon name="file" /> Export <app-icon name="chevron-down" [size]="14" />
@@ -37,7 +47,7 @@
   } @else if (mode() === 'sheet') {
     <!-- Open in sheet: the table as a full spreadsheet (Univer, as the system's sheet view), the window's whole height; every change saved as it's made. -->
     <div class="records full">
-      <app-univer-sheet [sheet]="sheet" (columnRequest)="columnRequest($event)" />
+      <app-univer-sheet [sheet]="sheet" [rights]="rights()" (columnRequest)="columnRequest($event)" />
       <!-- The MAC's tables as the sheet's tabs, over the grid's footer (its zoom stays clear on the right). -->
       <nav class="sheet-tabs" aria-label="Tables">
         <div class="tab-list">
@@ -52,7 +62,9 @@
               <app-icon name="table" [size]="13" /> {{ other.title }}
             </a>
           }
-          <button type="button" class="tab add" title="New table" (click)="newTableOpen.set(true)"><app-icon name="plus" [size]="14" /></button>
+          @if (rights().canChangeStructure) {
+            <button type="button" class="tab add" title="New table" (click)="newTableOpen.set(true)"><app-icon name="plus" [size]="14" /></button>
+          }
         </div>
       </nav>
     </div>
@@ -229,7 +241,7 @@
       <div class="menu-divider"></div>
       <button type="button" class="menu-item" (click)="exportMenu.set(null); openImports()">
         <app-icon name="undo" />
-        <span class="menu-item-text">Imports<span class="menu-item-sub">What came in from Excel, and undo</span></span>
+        <span class="menu-item-text">Imports<span class="menu-item-sub">What came in from Excel{{ rights().canImport ? ', and undo' : '' }}</span></span>
       </button>
     </div>
   }
@@ -248,7 +260,7 @@
   }
 
   <app-columns-panel
-    [open]="columnsOpen()"
+    [open]="columnsOpen() && rights().canChangeStructure"
     [title]="sheet.title"
     [columns]="sheet.columns"
     (closed)="columnsOpen.set(false)"
@@ -259,7 +271,7 @@
   />
 
   <app-table-dialog
-    [open]="settingsOpen()"
+    [open]="settingsOpen() && rights().canChangeStructure"
     [sheet]="sheet"
     [templateOffer]="templateOffer()"
     [working]="busy()"
@@ -268,11 +280,14 @@
     (updated)="settingsOpen.set(false)"
     (remove)="deleteTable($event)"
   />
-  <app-table-dialog [open]="newTableOpen()" (closed)="newTableOpen.set(false)" (created)="tableCreated($event)" />
+  <app-table-dialog [open]="newTableOpen() && rights().canChangeStructure" (closed)="newTableOpen.set(false)" (created)="tableCreated($event)" />
 
   <app-import-dialog [file]="importFile()" [sheet]="sheet" (closed)="importFile.set(null)" (imported)="imported($event)" />
-  <app-google-import-dialog [open]="googleIntoOpen()" [into]="sheet" (closed)="closeGooglePicker()" (picked)="googlePicked($event)" />
-  <app-google-link-dialog [open]="linkOpen()" [sheet]="sheet" [canSync]="mode() !== 'sheet'" (closed)="linkOpen.set(false)" />
+  <!-- Google Sheets: not in the server version. -->
+  @if (!serverEdition) {
+    <app-google-import-dialog [open]="googleIntoOpen()" [into]="sheet" (closed)="closeGooglePicker()" (picked)="googlePicked($event)" />
+    <app-google-link-dialog [open]="linkOpen()" [sheet]="sheet" [canSync]="mode() !== 'sheet'" (closed)="linkOpen.set(false)" />
+  }
 
   <app-modal [open]="importsOpen()" title="Imports" [subtitle]="sheet.title" (closed)="importsOpen.set(false)">
     @for (record of imports(); track record.importId) {
@@ -287,7 +302,9 @@
             }
           </small>
         </div>
-        <button type="button" class="btn btn-secondary btn-sm" [disabled]="!record.rowsLeft" (click)="undoImport(record)"><app-icon name="undo" /> Undo</button>
+        @if (rights().canImport) {
+          <button type="button" class="btn btn-secondary btn-sm" [disabled]="!record.rowsLeft" (click)="undoImport(record)"><app-icon name="undo" /> Undo</button>
+        }
       </div>
     } @empty {
       <p class="muted">Nothing imported into this table yet.</p>

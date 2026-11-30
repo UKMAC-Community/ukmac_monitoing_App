@@ -14,9 +14,11 @@ import { ChiliVersionStore, importMessage } from '@features/dashboard/chili-vers
 import { MacAttention } from './mac-attention';
 import { MacDays } from './mac-days';
 import { MacDialog } from './mac-dialog';
+import { NoTablesNote } from './no-tables-note';
 import { JOURNEY_WIDE, JOURNEY_WIDTH, PlotJourney } from './plot-journey';
 import { Api, errorText } from '@core/api';
 import { MacList } from '@core/mac-list';
+import { Rights, tablesNotInRole } from '@core/rights';
 import type { Mac } from '@core/models';
 import { Toasts } from '@core/toast';
 import { WorkbookStore } from '@core/workbook-store';
@@ -37,7 +39,7 @@ const HEADING_ICONS: Record<string, string> = {
 /** A MAC: where it is, and its tables under their headings. */
 @Component({
   selector: 'app-mac-page',
-  imports: [RouterLink, Icon, MacDialog, ChiliDashboardExport, ChiliDashboardVersions, ChiliKpiEditor, MacMap3d, PlotJourney, MacAttention, MacDays],
+  imports: [RouterLink, Icon, MacDialog, ChiliDashboardExport, ChiliDashboardVersions, ChiliKpiEditor, MacMap3d, PlotJourney, MacAttention, MacDays, NoTablesNote],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (store.mac(); as mac) {
@@ -103,6 +105,10 @@ const HEADING_ICONS: Record<string, string> = {
           </section>
         }
 
+        @if (noTables()) {
+          <!-- A visitor or a developer sees the farm without its tables: said plainly, and nothing offered to fill in. -->
+          <app-no-tables-note />
+        } @else {
         <!-- The days, Today red: a day picked, what each table has dated on it (which plots), as the tables were last read. -->
         <app-mac-days [sheets]="store.sheets()" [macId]="mac.macId" />
 
@@ -131,19 +137,24 @@ const HEADING_ICONS: Record<string, string> = {
             }
           </ul>
         </section>
+        }
 
       </div>
 
       @if (menuAt(); as at) {
         <div class="menu-scrim" (mousedown)="menuAt.set(null)"></div>
         <div class="menu-panel floating" [style.left.px]="at.x" [style.top.px]="at.y">
-          <button type="button" class="menu-item" (click)="menuAt.set(null); editing.set(true)"><app-icon name="edit" /> Edit MAC</button>
+          @if (rights.open().canManageFarms) {
+            <button type="button" class="menu-item" (click)="menuAt.set(null); editing.set(true)"><app-icon name="edit" /> Edit MAC</button>
+          }
           <button type="button" class="menu-item" (click)="menuAt.set(null); editingKpis.set(true)"><app-icon name="gauge" /> Edit dashboard</button>
           <button type="button" class="menu-item" (click)="menuAt.set(null); exportingKpis.set(true)"><app-icon name="download" /> Export dashboard…</button>
           <button type="button" class="menu-item" (click)="menuAt.set(null); importDashboard()"><app-icon name="upload" /> Import dashboard…</button>
           <button type="button" class="menu-item" (click)="menuAt.set(null); versionsOpen.set(true)"><app-icon name="rotate-ccw" /> Dashboard versions…</button>
-          <div class="menu-divider"></div>
-          <button type="button" class="menu-item danger" (click)="menuAt.set(null); remove(mac)"><app-icon name="trash" /> Delete MAC</button>
+          @if (rights.open().canManageFarms) {
+            <div class="menu-divider"></div>
+            <button type="button" class="menu-item danger" (click)="menuAt.set(null); remove(mac)"><app-icon name="trash" /> Delete MAC</button>
+          }
         </div>
       }
 
@@ -199,6 +210,10 @@ const HEADING_ICONS: Record<string, string> = {
 export class MacPage {
   readonly store = inject(WorkbookStore);
   private readonly macs = inject(MacList);
+  /** What the person's role lets them do on this farm. */
+  readonly rights = inject(Rights);
+  /** A farm the person sees without its tables (their role doesn't include them). */
+  readonly noTables = computed(() => tablesNotInRole(this.store.mac(), this.store.sheets().length));
   private readonly api = inject(Api);
   private readonly toasts = inject(Toasts);
   private readonly router = inject(Router);
@@ -312,7 +327,8 @@ export class MacPage {
 
   saved(mac: Mac) {
     this.editing.set(false);
-    this.store.workbook.update((book) => (book ? { ...book, mac } : book));
+    // The role stays the farm's as it was read, if the saved MAC came back without it.
+    this.store.workbook.update((book) => (book ? { ...book, mac: { ...mac, myRole: mac.myRole ?? book.mac.myRole } } : book));
     this.toasts.show('MAC saved');
   }
 

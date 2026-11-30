@@ -24,6 +24,35 @@ This is the logic of the UKMAC Monitoring desktop app, written in plain words so
 
 ---
 
+## The server version (branch `server_main`)
+
+In the server version the farm's data is kept on the **UKMAC server**, not in Google Sheets. These rules replace sections 1, 2 and 4c below, and the Google lines of sections 9 and 10. Everything else stays as written.
+
+- **S1** A person signs in **in Settings** with the server's address, their email and their password. There is no sign-up: an admin makes the account on the server. The app never keeps the password.
+- **S2** **If** nobody is signed in, **then** the home page shows "Sign in to the UKMAC server", with a button to Settings.
+- **S3** After sign-in, a person sees **only the farms the server gives their account**. This computer keeps a copy of them, so they can be **read without internet**.
+- **S4** The copy is **brought up to date from the server**:
+  - at start, and after sign-in
+  - every 2 minutes while the app is open
+  - when the window comes to the front
+  - with **Sync now**
+
+  It is **not** brought up to date while a change is being saved, or while a table is open in the sheet view to be edited. That happens once the save is done or the sheet view is closed.
+- **S5** Every change goes **to the server first**. Only what the server accepts is kept. Without internet nothing can be changed.
+- **S6** **If** the server refuses a change, **then** the toast says why ("Not saved: …") and the table shows what the server has. This happens, for example, when someone else changed the same row meanwhile.
+- **S7** What a person may do depends on their **role on the farm**. The app hides what the role doesn't allow, and the server checks every change again.
+
+  | Role | Rows | Tables, columns, import, the farm itself |
+  |---|---|---|
+  | Admin | add, change, delete, reorder | everything (only an admin makes a new farm) |
+  | Farm staff | add, change and delete (their own rows) | no |
+  | Manager | read only | no |
+  | Visitor, developer | the farm shows without tables: "Your role on this farm doesn't include its tables." | no |
+
+- **S8** Not in the server version: Google sign-in and Google Sheets, keys and `.ukmac` files to open a farm, and claiming older farms. Excel import, PDF and Excel export, Power BI, the AI chat, weather, the Zone Map, the Data Check and the dashboards stay.
+
+---
+
 ## 1. Who can see which farm
 
 **Rules**
@@ -412,6 +441,7 @@ flowchart LR
 
 | Section | File |
 |---|---|
+| Server version | `src/app/core/server-sync.ts`, `src/app/core/rights.ts`, `src/app/features/settings/server-account.ts`, `docs/SERVER.md` |
 | 1. Access | `src-tauri/src/services/access.rs`, `src/app/core/layout/sign-in-gate.ts` |
 | 2. Keys and files | `src-tauri/src/services/mac_key.rs`, `src-tauri/src/commands/mac_key.rs`, `src-tauri/src/services/mac_file.rs` |
 | 3. Farms and template | `src-tauri/src/commands/macs.rs`, `src-tauri/src/services/template.rs` |

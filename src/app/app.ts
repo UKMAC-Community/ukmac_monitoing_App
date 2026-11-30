@@ -11,6 +11,8 @@ import { UpdateButton } from '@core/layout/update-button';
 import { Api, errorText } from '@core/api';
 import { Google, isOffline, OFFLINE_NOTE } from '@core/google/google';
 import { AutoSync } from '@core/auto-sync';
+import { SERVER_EDITION } from '@core/edition';
+import { ServerSync } from '@core/server-sync';
 import { MacList } from '@core/mac-list';
 import { PowerBi } from '@core/powerbi';
 import { HEADING_ICONS } from '@core/headings';
@@ -42,6 +44,10 @@ export class App implements OnInit {
   readonly powerBi = inject(PowerBi);
   readonly google = inject(Google);
   private readonly autoSync = inject(AutoSync);
+  /** The UKMAC server's sign-in and pulls (the server version). */
+  readonly serverSync = inject(ServerSync);
+  /** The server version: Google is hidden, the UKMAC server takes its place. */
+  readonly serverEdition = SERVER_EDITION;
   private readonly api = inject(Api);
   readonly updater = inject(AppUpdater);
   readonly shell = inject(Shell);
@@ -52,8 +58,17 @@ export class App implements OnInit {
   /** The name this computer has, for the sidebar's foot (empty until it is read, or when it can't be). */
   readonly computer = signal('');
 
-  /** Who the sidebar's foot names: the Google account signed in (its name, else its email), else this computer by its own name. */
+  /**
+   * Who the sidebar's foot names: the account signed in (the UKMAC server's in the server version, else Google's: its name,
+   * else its email), else this computer by its own name.
+   */
   readonly who = computed(() => {
+    if (SERVER_EDITION) {
+      const account = this.serverSync.account();
+      const name = (account?.fullName || account?.email || '').trim();
+      if (account && name) return { name, initial: name[0].toUpperCase(), sub: account.email && account.email !== name ? account.email : 'Signed in to the UKMAC server' };
+      return { name: this.computer() || 'This Mac', initial: '', sub: 'Not signed in to the server' };
+    }
     const status = this.google.status();
     const account = status?.signedIn ? (status.name || status.email || '').trim() : '';
     if (account) return { name: account, initial: account[0].toUpperCase(), sub: status?.email && status.email !== account ? status.email : 'Signed in with Google' };
@@ -63,9 +78,12 @@ export class App implements OnInit {
   /** Who is signed in; undefined until Google has been asked. */
   private account: string | null | undefined;
 
-  /** Until the sign-in is known nothing is shown; signed out, only the sign-in screen (Settings stays reachable to set Google up). */
-  readonly ready = computed(() => this.google.status() !== null);
-  readonly gated = computed(() => this.ready() && !this.google.signedIn() && !/^\/(mac\/\d+\/)?settings/.test(this.url()));
+  /**
+   * Until the sign-in is known nothing is shown; signed out, only the sign-in screen (Settings stays reachable to set Google up).
+   * The server version has no such screen: the home page asks to sign in to the UKMAC server instead.
+   */
+  readonly ready = computed(() => (SERVER_EDITION ? this.serverSync.status() !== null : this.google.status() !== null));
+  readonly gated = computed(() => !SERVER_EDITION && this.ready() && !this.google.signedIn() && !/^\/(mac\/\d+\/)?settings/.test(this.url()));
 
   readonly find = signal('');
   readonly url = toSignal(
@@ -246,6 +264,13 @@ export class App implements OnInit {
   constructor() {
     // Another account (or none) sees another set of MACs: nothing of the last one stays on screen.
     effect(() => {
+      if (SERVER_EDITION) {
+        const status = this.serverSync.status();
+        if (!status) return;
+        const account = status.signedIn && status.account ? `${status.account.userId}` : null;
+        untracked(() => this.accountChanged(account));
+        return;
+      }
       const status = this.google.status();
       if (!status) return;
       const account = status.signedIn ? (status.email ?? '').trim().toLowerCase() || null : null;
@@ -259,8 +284,11 @@ export class App implements OnInit {
     this.account = account;
     this.store.workbook.set(null);
     void this.macs.refresh();
-    void this.google.refreshLinks();
-    if (account) void this.google.claimUnowned();
+    // The server version has no Google links, and nothing to claim (the server says whose each farm is).
+    if (!SERVER_EDITION) {
+      void this.google.refreshLinks();
+      if (account) void this.google.claimUnowned();
+    }
     if (!first && !this.onHome()) void this.router.navigate(['/']);
   }
 
@@ -268,9 +296,10 @@ export class App implements OnInit {
     void this.api.computerName().then((name) => this.computer.set(name.trim())).catch(() => undefined);
     void this.macs.refresh();
     void this.powerBi.init();
-    void this.google.init().then(() => this.autoSync.init());
-    // A restart for an update waits while an edit is being saved or a Google sheet is being read.
-    this.updater.writing = () => this.store.saving() > 0 || this.google.syncing().size > 0;
+    if (SERVER_EDITION) void this.serverSync.init();
+    else void this.google.init().then(() => this.autoSync.init());
+    // A restart for an update waits while an edit is being saved, a Google sheet is being read or the server's copy pulled.
+    this.updater.writing = () => this.store.saving() > 0 || this.google.syncing().size > 0 || this.serverSync.pulling();
     void this.updater.confirmBoot();
     void this.updater.checkOnStart();
   }
@@ -287,7 +316,7 @@ export class App implements OnInit {
   /** Whether Sync (all) is reading now (a table's own read counts too, so the button doesn't offer a second one). */
   readonly syncingAll = computed(() => this.progress() !== null || this.google.syncing().size > 0);
   /** Something is being opened, read or saved: the bar along the top runs. */
-  readonly working = computed(() => !this.ready() || this.store.loading() || this.store.saving() > 0 || this.syncingAll());
+  readonly working = computed(() => !this.ready() || this.store.loading() || this.store.saving() > 0 || this.syncingAll() || this.serverSync.pulling());
 
   /**
    * Reads every table linked to a Google Sheet (each sheet downloaded once). A table open in Open in sheet is left out:

@@ -281,6 +281,8 @@
     </div>
     <div class="topbar-right">
       <app-update-button />
+      <!-- The server version has no Google Sheets: its link chip, Columns, Connect Google Sheet, Offline and Sync are left out. -->
+      @if (!serverEdition) {
       @if (tableLink(); as link) {
         <button
           type="button"
@@ -340,6 +342,10 @@
             <app-icon name="refresh" /> Sync
           }
         </button>
+      }
+      }
+      @if (serverEdition && serverSync.pulling()) {
+        <span class="sync is-busy" title="Bringing this computer's copy up to date from the UKMAC server"><span class="spinner-sm"></span> Syncing…</span>
       }
       @if (store.saving() > 0) {
         <span class="sync is-busy"><span class="spinner-sm"></span> Saving…</span>

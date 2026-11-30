@@ -1,5 +1,7 @@
 import type { Routes } from '@angular/router';
 
+import { SERVER_EDITION } from '@core/edition';
+
 export const routes: Routes = [
   { path: '', loadComponent: () => import('@features/home/home-page').then((m) => m.HomePage), title: 'MACs' },
   { path: 'settings', loadComponent: () => import('@features/settings/settings-page').then((m) => m.SettingsPage), title: 'Settings' },
@@ -17,7 +19,10 @@ export const routes: Routes = [
       { path: 'table/:sheetId/export', loadComponent: () => import('@features/export/sheet-export-page').then((m) => m.SheetExportPage), title: 'Report as PDF' },
       { path: 'settings', loadComponent: () => import('@features/settings/settings-page').then((m) => m.SettingsPage), title: 'Settings' },
       { path: 'notifications', loadComponent: () => import('@features/notices/notices-page').then((m) => m.NoticesPage), title: 'Notifications' },
-      { path: 'google', loadComponent: () => import('@features/google/google-connect-page').then((m) => m.GoogleConnectPage), title: 'Connect a Google Sheet' },
+      // Connecting a Google Sheet: not in the server version (its address leads home).
+      ...(SERVER_EDITION
+        ? []
+        : [{ path: 'google', loadComponent: () => import('@features/google/google-connect-page').then((m) => m.GoogleConnectPage), title: 'Connect a Google Sheet' }]),
     ],
   },
   { path: '**', redirectTo: '' },

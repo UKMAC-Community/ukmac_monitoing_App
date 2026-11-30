@@ -4,6 +4,8 @@ import { ChangeDetectionStrategy, Component, computed, ElementRef, inject, OnIni
 import { Router, RouterLink } from '@angular/router';
 
 import { GoogleSignIn } from '@core/layout/google-sign-in';
+import { SERVER_EDITION } from '@core/edition';
+import { ServerAccount } from './server-account';
 import { Icon } from '@shared/ui/icon';
 import { SegmentedThumb } from '@shared/ui/segmented-thumb';
 import { Api, errorText } from '@core/api';
@@ -17,10 +19,10 @@ import { AppUpdater } from '@core/updater';
 import { baseName } from '@core/paths';
 import { WorkbookStore } from '@core/workbook-store';
 
-/** Google sign-in and the sheets read from it, Power BI, backups, and where the data is kept. */
+/** The UKMAC server's sign-in (the server version) or Google's and the sheets read from it, Power BI, backups, and where the data is kept. */
 @Component({
   selector: 'app-settings-page',
-  imports: [Icon, RouterLink, GoogleSignIn, SegmentedThumb, AssistantCard],
+  imports: [Icon, RouterLink, GoogleSignIn, SegmentedThumb, AssistantCard, ServerAccount],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="page">
@@ -28,9 +30,18 @@ import { WorkbookStore } from '@core/workbook-store';
         <a class="page-back-icon" [routerLink]="back().link" [title]="back().title" aria-label="Back"><app-icon name="arrow-left" [size]="16" /></a>
         <div class="page-header-text">
           <h1 class="page-title">Settings</h1>
-          <p class="page-desc">How the app looks, your Google account, Power BI, backups and updates.</p>
+          <p class="page-desc">How the app looks, {{ serverEdition ? 'the UKMAC server' : 'your Google account' }}, Power BI, backups and updates.</p>
         </div>
       </header>
+
+      @if (serverEdition) {
+        <div class="columns">
+          <div id="server">
+            <span class="section-label">Server</span>
+            <app-server-account />
+          </div>
+        </div>
+      }
 
       <div class="columns">
         <div>
@@ -114,6 +125,8 @@ import { WorkbookStore } from '@core/workbook-store';
       </div>
 
       <div class="columns">
+        <!-- Google Sheets: not in the server version (the UKMAC server above takes its place). -->
+        @if (!serverEdition) {
         <div>
           <span class="section-label">Google Sheets</span>
           <section class="card">
@@ -327,6 +340,7 @@ import { WorkbookStore } from '@core/workbook-store';
             }
           </section>
         </div>
+        }
 
         <div>
           <span class="section-label">Power BI</span>
@@ -389,7 +403,13 @@ import { WorkbookStore } from '@core/workbook-store';
               <span class="tile-icon"><app-icon name="database" [size]="18" /></span>
               <div class="grow">
                 <h2 class="card-title">Backup</h2>
-                <p class="card-desc">Every MAC, table and row is in one database file on this Mac. Save a copy now and then, to a USB drive or the cloud.</p>
+                <p class="card-desc">
+                  @if (serverEdition) {
+                    The farms are kept on the UKMAC server. This computer keeps a copy of what you may see in one database file: save a copy of it now and then, to a USB drive or the cloud.
+                  } @else {
+                    Every MAC, table and row is in one database file on this Mac. Save a copy now and then, to a USB drive or the cloud.
+                  }
+                </p>
               </div>
             </div>
             <div class="setting-row">
@@ -550,6 +570,8 @@ export class SettingsPage implements OnInit {
   readonly google = inject(Google);
   readonly autoSync = inject(AutoSync);
   readonly theme = inject(Theme);
+  /** The server version: the Server section, no Google. */
+  readonly serverEdition = SERVER_EDITION;
   private readonly store = inject(WorkbookStore);
   private readonly router = inject(Router);
   /** Opened inside a MAC, the arrow goes back to it; on its own, to the MACs. */
@@ -584,10 +606,12 @@ export class SettingsPage implements OnInit {
 
   async ngOnInit() {
     void this.updater.loadVersion();
-    void this.google.init().then(() => {
-      void this.google.refreshStatus();
-      void this.google.refreshLinks();
-    });
+    if (!SERVER_EDITION) {
+      void this.google.init().then(() => {
+        void this.google.refreshStatus();
+        void this.google.refreshLinks();
+      });
+    }
     await this.powerBi.init();
     try {
       this.info.set(await this.api.databaseInfo());

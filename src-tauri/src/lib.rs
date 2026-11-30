@@ -1,9 +1,12 @@
-//! UKMAC Monitoring's desktop side: opens the local database and Google sign-in, then serves the
+//! UKMAC Monitoring's desktop side: opens the local database and the server sign-in, then serves the
 //! commands the Angular app calls.
+//!
+//! This is the server version (branch `server_main`, docs/SERVER.md): the data lives on the UKMAC server, and the app
+//! keeps a copy of what the signed-in person may see in `server.db`. The Google version's `ukmac.db` is never opened.
 //!
 //! - `commands`: every command the frontend calls (`invoke`), grouped by what it works on
 //! - `db`: the SQLite file, its schema and the queries the commands share
-//! - `services`: Google, the AI connection, `.ukmac` files, the chili template, access
+//! - `services`: the UKMAC server, Google, the AI connection, `.ukmac` files, the chili template, access
 //! - `models`: the data the app and the frontend pass between them
 //! - `error`: the result every command returns
 
@@ -65,19 +68,22 @@ pub fn run() {
             let folder = app.path().app_data_dir()?;
             std::fs::create_dir_all(&folder)?;
             // Dev's first start: it opens on a copy of UKMAC's data. If that can't be made, Dev starts empty.
-            if dev {
+            // Not in the server version: its copy comes from the server, and UKMAC's ukmac.db is never read.
+            if dev && !services::server::SERVER_VERSION {
                 if let Some(main) = folder.parent().map(|base| base.join(services::edition::main_identifier(&identifier))) {
                     if let Err(error) = services::edition::seed_from_main(&folder, &main) {
                         eprintln!("UKMAC Dev could not copy UKMAC's data: {error}");
                     }
                 }
             }
-            let path = folder.join("ukmac.db");
-            let conn = db::open(&path)?;
-            // Google sign-in: its client and tokens are kept beside the database, not in it.
+            // The server version's copy of the server's data (services/server.rs): the server owns the tables and their IDs.
+            let path = folder.join("server.db");
+            let conn = db::open_server(&path)?;
+            // Google sign-in: its client and tokens are kept beside the database, not in it. The server version
+            // offers none of it, but the screens may still ask for its status.
             let google = services::google::GoogleState::load(&folder);
-            // MACs from before accounts existed go to the account signed in on this computer now.
-            if let Some(email) = google.account() {
+            // MACs from before accounts existed go to the account signed in on this computer now (Google version only).
+            if let Some(email) = google.account().filter(|_| !services::server::SERVER_VERSION) {
                 services::access::adopt_unowned(&conn, &email)?;
             }
             app.manage(db::Db {
@@ -85,6 +91,8 @@ pub fn run() {
                 path,
             });
             app.manage(google);
+            // The server sign-in: its address and tokens are kept beside the database (server.json), not in it.
+            app.manage(services::server::ServerState::load(&folder));
             // Optional AI connection: keys stay outside the database and its backups.
             app.manage(services::ai::AiState::load(&folder));
             // The local assistant (a small model run on this computer): stopped when the app closes, or after a quiet spell.
@@ -97,6 +105,10 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands::server::server_status,
+            commands::server::server_sign_in,
+            commands::server::server_sign_out,
+            commands::server::server_pull,
             commands::access::unowned_macs,
             commands::access::claim_macs,
             commands::settings::computer_name,

@@ -14,6 +14,10 @@ pub fn list_google_links(
     google: State<'_, crate::services::google::GoogleState>,
     mac_id: Option<i64>,
 ) -> CmdResult<Vec<GoogleLink>> {
+    // The server version keeps no Google links.
+    if crate::services::server::SERVER_VERSION {
+        return Ok(Vec::new());
+    }
     let Some(email) = google.account() else {
         return Ok(Vec::new());
     };
@@ -31,6 +35,9 @@ pub fn save_google_link(
     google: State<'_, crate::services::google::GoogleState>,
     input: GoogleLinkInput,
 ) -> CmdResult<GoogleLink> {
+    if crate::services::server::SERVER_VERSION {
+        return Err(crate::services::server::NO_GOOGLE_LINKS.into());
+    }
     let conn = db.conn.lock().map_err(err)?;
     crate::services::access::guard_sheet(&conn, &google, input.sheet_id)?;
     save(&conn, &input)
@@ -44,6 +51,9 @@ pub fn google_link_synced(
     row_count: i64,
     header_map: Map<String, Value>,
 ) -> CmdResult<GoogleLink> {
+    if crate::services::server::SERVER_VERSION {
+        return Err(crate::services::server::NO_GOOGLE_LINKS.into());
+    }
     let conn = db.conn.lock().map_err(err)?;
     crate::services::access::guard_sheet(&conn, &google, sheet_id)?;
     synced(&conn, sheet_id, row_count, &header_map)
@@ -55,6 +65,9 @@ pub fn delete_google_link(
     google: State<'_, crate::services::google::GoogleState>,
     sheet_id: i64,
 ) -> CmdResult<()> {
+    if crate::services::server::SERVER_VERSION {
+        return Err(crate::services::server::NO_GOOGLE_LINKS.into());
+    }
     let conn = db.conn.lock().map_err(err)?;
     crate::services::access::guard_sheet(&conn, &google, sheet_id)?;
     remove(&conn, sheet_id)

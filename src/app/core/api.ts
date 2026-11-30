@@ -20,8 +20,10 @@ import type {
   MacFilePeek,
   MadeMacKey,
   MacInput,
+  PullReport,
   Row,
   SavedMacFile,
+  ServerStatus,
   Sheet,
   SheetWithRows,
   Workbook,
@@ -173,6 +175,24 @@ export class Api {
   }
   undoImport(importId: number) {
     return invoke<number>('undo_import', { importId });
+  }
+
+  // ------------------------------------------------- the UKMAC server (docs/SERVER.md)
+
+  /** Who is signed in to the UKMAC server, and how the last pull went. */
+  serverStatus() {
+    return invoke<ServerStatus>('server_status');
+  }
+  /** Signs in with the server's address, an email and a password (the password is not kept by the app). */
+  serverSignIn(url: string, email: string, password: string) {
+    return invoke<ServerStatus>('server_sign_in', { url, email, password });
+  }
+  serverSignOut() {
+    return invoke<ServerStatus>('server_sign_out');
+  }
+  /** Brings the copy on this computer up to date from the server: one farm, or every farm (null). */
+  serverPull(macId: number | null) {
+    return invoke<PullReport>('server_pull', { macId });
   }
 
   getSetting(key: string) {

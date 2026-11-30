@@ -1,149 +1,184 @@
 //! MACs (farms): list, create, edit and delete them, and read a MAC's whole workbook.
+//!
+//! In the server version the list and the workbooks are read from this computer's copy (what the server lets the
+//! signed-in person see); creating, editing and deleting go to the server first (an admin's), then to the copy.
 
-use rusqlite::params;
+use serde_json::{Value, json};
 use tauri::State;
 
+use crate::commands::server::{guard_mac, lock, parse, pull_quietly, write};
 use crate::db::Db;
-use crate::db::macs::{check_mac, clean, code_taken, load_mac, mac_from_row, MAC_SELECT, workbook};
-use crate::db::sheets::insert_sheet;
+use crate::db::copy::{self, ServerMac};
+use crate::db::macs::{check_mac, clean, load_mac, mac_from_row, MAC_SELECT, workbook};
 use crate::error::{CmdResult, err};
 use crate::models::{Mac, MacInput, Workbook};
-use crate::services::{access, template};
-use crate::services::google::GoogleState;
+use crate::services::server::ServerState;
 
 #[tauri::command]
-pub fn list_macs(db: State<'_, Db>, google: State<'_, GoogleState>) -> CmdResult<Vec<Mac>> {
-    // Nobody signed in, nothing shown; a signed-in account sees only its own MACs.
-    let Some(email) = google.account() else {
+pub fn list_macs(db: State<'_, Db>, server: State<'_, ServerState>) -> CmdResult<Vec<Mac>> {
+    // Nobody signed in, nothing shown.
+    if !server.signed_in() {
         return Ok(Vec::new());
-    };
+    }
     let conn = db.conn.lock().map_err(err)?;
     let mut statement = conn
-        .prepare(&format!(
-            "{MAC_SELECT} WHERE m.mac_id IN (SELECT mac_id FROM mac_access WHERE email = ?1)
-             ORDER BY m.mac_name COLLATE NOCASE"
-        ))
+        .prepare(&format!("{MAC_SELECT} ORDER BY m.mac_name COLLATE NOCASE"))
         .map_err(err)?;
     let macs = statement
-        .query_map([email], mac_from_row)
+        .query_map([], mac_from_row)
         .map_err(err)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(err);
     macs
 }
 
-#[tauri::command]
-pub fn create_mac(db: State<'_, Db>, google: State<'_, GoogleState>, input: MacInput) -> CmdResult<Mac> {
-    let email = access::require(&google)?;
-    let (name, code) = check_mac(&input)?;
-    let mut conn = db.conn.lock().map_err(err)?;
-    if code_taken(&conn, &code, None)? {
-        return Err(format!("Another MAC already has the code {code}"));
-    }
-    let crop = clean(input.crop.clone()).unwrap_or_else(|| "chili".into());
-    let tx = conn.transaction().map_err(err)?;
-    tx.execute(
-        "INSERT INTO macs (mac_uuid, mac_name, mac_code, mac_location, latitude, longitude,
-            start_date, end_date, crop, note)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-        params![
-            uuid::Uuid::new_v4().to_string(),
-            name,
-            code,
-            clean(input.mac_location.clone()),
-            input.latitude,
-            input.longitude,
-            clean(input.start_date.clone()),
-            clean(input.end_date.clone()),
-            crop,
-            clean(input.note.clone()),
-        ],
-    )
-    .map_err(err)?;
-    let mac_id = tx.last_insert_rowid();
-    access::grant(&tx, mac_id, &email)?;
-    if input.use_template.unwrap_or(true) && crop == "chili" {
-        for (order, sheet) in template::chili_template().into_iter().enumerate() {
-            insert_sheet(
-                &tx,
-                mac_id,
-                sheet.title,
-                sheet.heading,
-                Some(sheet.icon),
-                sheet.about,
-                Some(sheet.key),
-                sheet.columns,
-                order as i64,
-            )?;
+/// The MAC's dates are dates the server takes (`YYYY-MM-DD`), or blank.
+fn check_dates(input: &MacInput) -> CmdResult<()> {
+    for (date, what) in [(&input.start_date, "start date"), (&input.end_date, "end date")] {
+        let Some(text) = clean(date.clone()) else { continue };
+        let bytes = text.as_bytes();
+        let number = |from: usize, to: usize| text.get(from..to).filter(|part| part.bytes().all(|b| b.is_ascii_digit())).and_then(|part| part.parse::<u32>().ok());
+        let valid = bytes.len() == 10
+            && bytes[4] == b'-'
+            && bytes[7] == b'-'
+            && number(0, 4).is_some()
+            && number(5, 7).is_some_and(|month| (1..=12).contains(&month))
+            && number(8, 10).is_some_and(|day| (1..=31).contains(&day));
+        if !valid {
+            return Err(format!("The {what} must be a date like 2026-11-30."));
         }
     }
-    tx.commit().map_err(err)?;
-    load_mac(&conn, mac_id)
+    Ok(())
 }
 
+/// A MAC as the server takes it: only the fields it knows, a blank one as null.
+fn mac_body(input: &MacInput, name: &str, code: &str) -> Value {
+    json!({
+        "macName": name,
+        "macCode": code,
+        "macLocation": clean(input.mac_location.clone()),
+        "latitude": input.latitude,
+        "longitude": input.longitude,
+        "startDate": clean(input.start_date.clone()),
+        "endDate": clean(input.end_date.clone()),
+        "crop": clean(input.crop.clone()),
+        "note": clean(input.note.clone()),
+    })
+}
+
+/// Makes a MAC on the server; a chili MAC (unless `use_template` is false) gets the template's tables from the
+/// server's task catalog.
 #[tauri::command]
-pub fn update_mac(db: State<'_, Db>, google: State<'_, GoogleState>, mac_id: i64, input: MacInput) -> CmdResult<Mac> {
+pub async fn create_mac(db: State<'_, Db>, server: State<'_, ServerState>, input: MacInput) -> CmdResult<Mac> {
+    create_mac_in(&db, &server, input).await
+}
+
+pub(crate) async fn create_mac_in(db: &Db, server: &ServerState, input: MacInput) -> CmdResult<Mac> {
+    let session = server.session()?;
     let (name, code) = check_mac(&input)?;
-    let conn = db.conn.lock().map_err(err)?;
-    access::guard_mac(&conn, &google, mac_id)?;
-    if code_taken(&conn, &code, Some(mac_id))? {
-        return Err(format!("Another MAC already has the code {code}"));
+    check_dates(&input)?;
+    let crop = clean(input.crop.clone()).unwrap_or_else(|| "chili".into());
+    let made: ServerMac = parse(server.post("/macs", &mac_body(&input, &name, &code)).await?)?;
+    let mac_id = made.mac_id;
+    write(db, server, &session, mac_id, |conn| copy::upsert_mac(conn, &made))?;
+    let mut problem = None;
+    if input.use_template.unwrap_or(true)
+        && crop == "chili"
+        && let Err(failure) = server.post(&format!("/macs/{mac_id}/tasks/install"), &json!({})).await
+    {
+        problem = Some(failure.plain());
     }
-    conn.execute(
-        "UPDATE macs SET mac_name = ?2, mac_code = ?3, mac_location = ?4, latitude = ?5,
-            longitude = ?6, start_date = ?7, end_date = ?8, crop = COALESCE(?9, crop),
-            note = ?10, updated_at = datetime('now')
-         WHERE mac_id = ?1",
-        params![
-            mac_id,
-            name,
-            code,
-            clean(input.mac_location.clone()),
-            input.latitude,
-            input.longitude,
-            clean(input.start_date.clone()),
-            clean(input.end_date.clone()),
-            clean(input.crop.clone()),
-            clean(input.note.clone()),
-        ],
-    )
-    .map_err(err)?;
-    load_mac(&conn, mac_id)
+    // Its tables, as the server made them.
+    pull_quietly(db, server, mac_id).await;
+    if let Some(problem) = problem {
+        return Err(format!("The MAC {code} was made, but its tables could not be added: {problem}"));
+    }
+    load_mac(&*lock(db)?, mac_id)
 }
 
 #[tauri::command]
-pub fn delete_mac(db: State<'_, Db>, google: State<'_, GoogleState>, mac_id: i64) -> CmdResult<()> {
-    let conn = db.conn.lock().map_err(err)?;
-    access::guard_mac(&conn, &google, mac_id)?;
-    conn.execute("DELETE FROM macs WHERE mac_id = ?1", [mac_id])
-        .map_err(err)?;
+pub async fn update_mac(db: State<'_, Db>, server: State<'_, ServerState>, mac_id: i64, input: MacInput) -> CmdResult<Mac> {
+    update_mac_in(&db, &server, mac_id, input).await
+}
+
+pub(crate) async fn update_mac_in(db: &Db, server: &ServerState, mac_id: i64, input: MacInput) -> CmdResult<Mac> {
+    let session = server.session()?;
+    let (name, code) = check_mac(&input)?;
+    check_dates(&input)?;
+    guard_mac(&*lock(db)?, server, mac_id)?;
+    let saved: ServerMac = parse(server.put(&format!("/macs/{mac_id}"), &mac_body(&input, &name, &code)).await?)?;
+    write(db, server, &session, mac_id, |conn| copy::upsert_mac(conn, &saved))?;
+    load_mac(&*lock(db)?, mac_id)
+}
+
+/// Deletes a MAC with everything in it (one already gone from the server goes from the copy too).
+#[tauri::command]
+pub async fn delete_mac(db: State<'_, Db>, server: State<'_, ServerState>, mac_id: i64) -> CmdResult<()> {
+    delete_mac_in(&db, &server, mac_id).await
+}
+
+pub(crate) async fn delete_mac_in(db: &Db, server: &ServerState, mac_id: i64) -> CmdResult<()> {
+    let session = server.session()?;
+    guard_mac(&*lock(db)?, server, mac_id)?;
+    match server.delete(&format!("/macs/{mac_id}")).await {
+        Ok(_) => {}
+        Err(failure) if failure.status() == Some(404) => {}
+        Err(failure) => return Err(failure.into()),
+    }
+    write(db, server, &session, mac_id, |conn| conn.execute("DELETE FROM macs WHERE mac_id = ?1", [mac_id]))?;
     Ok(())
 }
 
 #[tauri::command]
-pub fn get_workbook(db: State<'_, Db>, google: State<'_, GoogleState>, mac_id: i64) -> CmdResult<Workbook> {
+pub fn get_workbook(db: State<'_, Db>, server: State<'_, ServerState>, mac_id: i64) -> CmdResult<Workbook> {
     let conn = db.conn.lock().map_err(err)?;
-    access::guard_mac(&conn, &google, mac_id)?;
+    guard_mac(&conn, &server, mac_id)?;
     workbook(&conn, mac_id)
 }
 
 /// Every MAC's tables and rows (the Power BI export of all farms).
 #[tauri::command]
-pub fn get_all_workbooks(db: State<'_, Db>, google: State<'_, GoogleState>) -> CmdResult<Vec<Workbook>> {
-    let Some(email) = google.account() else {
+pub fn get_all_workbooks(db: State<'_, Db>, server: State<'_, ServerState>) -> CmdResult<Vec<Workbook>> {
+    if !server.signed_in() {
         return Ok(Vec::new());
-    };
+    }
     let conn = db.conn.lock().map_err(err)?;
     let ids = {
         let mut statement = conn
-            .prepare("SELECT mac_id FROM macs WHERE mac_id IN (SELECT mac_id FROM mac_access WHERE email = ?1)
-                 ORDER BY mac_name COLLATE NOCASE")
+            .prepare("SELECT mac_id FROM macs ORDER BY mac_name COLLATE NOCASE")
             .map_err(err)?;
         statement
-            .query_map([email], |row| row.get::<_, i64>(0))
+            .query_map([], |row| row.get::<_, i64>(0))
             .map_err(err)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(err)?
     };
     ids.into_iter().map(|id| workbook(&conn, id)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn input(start: &str, end: &str) -> MacInput {
+        serde_json::from_value(json!({"macName": "Farm", "macCode": "F-1", "startDate": start, "endDate": end})).unwrap()
+    }
+
+    #[test]
+    fn a_mac_goes_to_the_server_with_the_fields_it_knows() {
+        assert!(check_dates(&input("2026-11-01", "")).is_ok());
+        assert!(check_dates(&input(" ", "2026-12-31")).is_ok());
+        assert_eq!(check_dates(&input("01/11/2026", "")).unwrap_err(), "The start date must be a date like 2026-11-30.");
+        assert!(check_dates(&input("2026-11-01", "2026-13-01")).unwrap_err().contains("end date"));
+        let mut with_template = input("2026-11-01", " ");
+        with_template.use_template = Some(true);
+        with_template.mac_location = Some("  ".into());
+        let body = mac_body(&with_template, "Farm", "F-1");
+        let fields: Vec<&str> = body.as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(fields.len(), 9);
+        assert!(!fields.contains(&"useTemplate"), "the server refuses fields it doesn't know");
+        assert_eq!(body["endDate"], Value::Null);
+        assert_eq!(body["macLocation"], Value::Null);
+        assert_eq!(body["startDate"], json!("2026-11-01"));
+    }
 }

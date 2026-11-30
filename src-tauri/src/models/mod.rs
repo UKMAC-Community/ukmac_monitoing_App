@@ -91,6 +91,10 @@ pub struct Mac {
     pub sheet_count: i64,
     #[serde(default)]
     pub row_count: i64,
+    /// The signed-in person's role here (server version): `admin` or `developer` (the account's role, for people
+    /// who see every MAC), else `manager`, `farm_staff` or `visitor`.
+    #[serde(default)]
+    pub my_role: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -139,6 +143,11 @@ pub struct Row {
     pub import_id: Option<i64>,
     pub created_at: String,
     pub updated_at: String,
+    /// The row's version on the server: an edit names it, so a row changed meanwhile is not overwritten.
+    pub version: i64,
+    /// Who entered the row and who changed it last (emails; null: not known, as for rows from the desktop era).
+    pub created_by: Option<String>,
+    pub updated_by: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -175,6 +184,10 @@ pub struct CellChange {
     pub key: String,
     /// Blank or null: the cell emptied.
     pub value: Option<String>,
+    /// The row's version as the screen showed it (server version). The edit is sent with it, so a screen older than the
+    /// copy gets a 409 instead of overwriting someone else's change. None: the copy's version.
+    #[serde(default)]
+    pub version: Option<i64>,
 }
 
 #[derive(Clone, Debug, Deserialize)]

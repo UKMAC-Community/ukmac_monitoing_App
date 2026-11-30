@@ -12,6 +12,9 @@
 
 use crate::models::Column;
 
+// Its title, heading, icon and about made a new MAC's tables in the Google version (branch `main`); the server's
+// task catalog makes them in the server version.
+#[cfg_attr(not(test), allow(dead_code))]
 pub struct TemplateSheet {
     pub key: &'static str,
     pub title: &'static str,

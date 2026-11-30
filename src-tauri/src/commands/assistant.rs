@@ -5,7 +5,6 @@ use tauri::{AppHandle, State};
 use crate::db::Db;
 use crate::error::{CmdResult, err};
 use crate::services::assistant::{AssistantState, AssistantStatus};
-use crate::services::google::GoogleState;
 
 /// How the assistant is told to answer. The app has already searched the tables and worked out the numbers (QUERY RESULTS) and found
 /// matching records: the model's part is only to put them into plain words, so it is told to copy, not to calculate or reason.
@@ -51,7 +50,7 @@ pub fn assistant_remove(state: State<'_, AssistantState>) -> CmdResult<Assistant
 #[tauri::command]
 pub async fn assistant_ask(
     db: State<'_, Db>,
-    google: State<'_, GoogleState>,
+    server: State<'_, crate::services::server::ServerState>,
     state: State<'_, AssistantState>,
     mac_id: i64,
     context: String,
@@ -59,7 +58,7 @@ pub async fn assistant_ask(
 ) -> CmdResult<String> {
     {
         let conn = db.conn.lock().map_err(err)?;
-        crate::services::access::guard_mac(&conn, &google, mac_id)?;
+        crate::commands::server::guard_mac(&conn, &server, mac_id)?;
     }
     if question.trim().is_empty() {
         return Err("Ask something first.".into());

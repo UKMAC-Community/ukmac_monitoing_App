@@ -12,7 +12,8 @@ pub(crate) const MAC_SELECT: &str = "SELECT m.mac_id, m.mac_uuid, m.mac_name, m.
         m.updated_at,
         (SELECT COUNT(*) FROM sheets s WHERE s.mac_id = m.mac_id),
         (SELECT COUNT(*) FROM sheet_rows r JOIN sheets s ON s.sheet_id = r.sheet_id
-            WHERE s.mac_id = m.mac_id)
+            WHERE s.mac_id = m.mac_id),
+        m.my_role
     FROM macs m";
 
 pub(crate) fn mac_from_row(row: &rusqlite::Row) -> rusqlite::Result<Mac> {
@@ -32,6 +33,7 @@ pub(crate) fn mac_from_row(row: &rusqlite::Row) -> rusqlite::Result<Mac> {
         updated_at: row.get(12)?,
         sheet_count: row.get(13)?,
         row_count: row.get(14)?,
+        my_role: row.get(15)?,
     })
 }
 

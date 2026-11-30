@@ -8,8 +8,8 @@ use serde_json::{Map, Value};
 use crate::error::{CmdResult, err};
 use crate::models::Row;
 
-const ROW_SELECT: &str =
-    "SELECT row_id, sheet_id, position, data, import_id, created_at, updated_at FROM sheet_rows";
+const ROW_SELECT: &str = "SELECT row_id, sheet_id, position, data, import_id, created_at, updated_at,
+        version, created_by, updated_by FROM sheet_rows";
 
 fn row_from_row(row: &rusqlite::Row) -> rusqlite::Result<Row> {
     let data: String = row.get(3)?;
@@ -21,6 +21,9 @@ fn row_from_row(row: &rusqlite::Row) -> rusqlite::Result<Row> {
         import_id: row.get(4)?,
         created_at: row.get(5)?,
         updated_at: row.get(6)?,
+        version: row.get(7)?,
+        created_by: row.get(8)?,
+        updated_by: row.get(9)?,
     })
 }
 

@@ -1,5 +1,10 @@
 # UKMAC Monitoring
 
+> **Branch `server_main`: the server version.** This version works with UKMAC_server (sign in with email and password in
+> Settings) instead of Google Sheets. It keeps a copy of what you may see in `server.db`, and sends every change to the
+> server first. The Google-era `ukmac.db` is left untouched. See [docs/SERVER.md](docs/SERVER.md). `main` is the last
+> Google Sheets version.
+
 A Mac app for the chili farms (MACs), with no server: everything is kept in one
 SQLite file on this computer
 (`~/Library/Application Support/com.ukmac.monitoring/ukmac.db`).

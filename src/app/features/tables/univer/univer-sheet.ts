@@ -15,9 +15,10 @@ import {
 
 import { Api, errorText } from '@core/api';
 import type { Column, Row, SheetWithRows } from '@core/models';
+import { ALL_RIGHTS, type FarmRights } from '@core/rights';
 import { Toasts } from '@core/toast';
 import { WorkbookStore } from '@core/workbook-store';
-import type { ColumnRequest, SheetEngine } from './univer-engine';
+import type { ColumnRequest, EngineRights, SheetEngine } from './univer-engine';
 import {
   CELL_TEXT,
   columnStyleId,
@@ -68,6 +69,19 @@ const formatsKey = (sheetId: number) => `sheet.${sheetId}.conditionalFormats`;
 /** After an edit, save once the typing settles (a paste or a fill is many changes at once). */
 const SAVE_DELAY_MS = 120;
 
+/** What the grid lets the person change, from their rights on the farm. */
+function engineRights(rights: FarmRights): EngineRights {
+  return {
+    editRows: rights.canEditRows,
+    deleteRows: rights.canEditRows && rights.canDeleteRows,
+    moveRows: rights.canEditRows && rights.canReorderRows,
+    changeColumns: rights.canChangeStructure,
+  };
+}
+
+/** How a round of saving ended: all saved; the grid lost track of its records; or something was refused (the toast said why). */
+type SyncOutcome = 'saved' | 'lost' | 'refused';
+
 /**
  * A table as a full spreadsheet — Univer, as the system's sheet view has it:
  * its toolbar, formula bar, filters, sorting, conditional formatting, a list
@@ -114,6 +128,11 @@ const SAVE_DELAY_MS = 120;
 })
 export class UniverSheet {
   readonly sheet = input.required<SheetWithRows>();
+  /**
+   * What the person's role lets them change. Without rows to edit the grid is read only: nothing typed or pasted is kept, and
+   * nothing is ever sent from it.
+   */
+  readonly rights = input<FarmRights>(ALL_RIGHTS);
   /** A column to edit, add, delete or move: the page's dialogs do it. */
   readonly columnRequest = output<ColumnRequest>();
 
@@ -136,6 +155,7 @@ export class UniverSheet {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private rebuilding: Promise<void> | null = null;
   private rebuildAgain = false;
+  private discardAgain = false;
   private markers = 0;
   private lastHint = 0;
 
@@ -145,6 +165,10 @@ export class UniverSheet {
       const sheet = this.sheet();
       this.store.formulas();
       untracked(() => this.sheetChanged(sheet));
+    });
+    effect(() => {
+      const rights = engineRights(this.rights());
+      untracked(() => this.engine?.setRights(rights));
     });
     inject(DestroyRef).onDestroy(() => this.stop());
   }
@@ -158,7 +182,7 @@ export class UniverSheet {
     container.style.height = '100%';
     this.host().nativeElement.appendChild(container);
     this.engine = new SheetEngine(container, {
-      changed: () => this.schedule(),
+      changed: () => this.changed(),
       blocked: (message) => this.hint(message),
       column: (request) => this.columnRequest.emit(request),
       resized: (index, width) => void this.saveWidth(index, width),
@@ -171,8 +195,19 @@ export class UniverSheet {
           .setSetting(formatsKey(this.builtSheetId), rules.length ? JSON.stringify(rules) : null)
           .catch(() => undefined),
     });
+    this.engine.setRights(engineRights(this.rights()));
     await this.build();
     this.ready.set(true);
+  }
+
+  /** Something changed in the grid: saved, unless the person can't change this table (then it is put back as it is kept). */
+  private changed() {
+    if (this.rights().canEditRows) {
+      this.schedule();
+      return;
+    }
+    this.hint('Your role on this farm lets you read this table, not change it.');
+    this.rebuild(true);
   }
 
   private stop() {
@@ -235,18 +270,31 @@ export class UniverSheet {
     if (sheet.rows !== this.knownRows) this.rebuild();
   }
 
-  private rebuild() {
+  /**
+   * Builds the grid again from the table as the app keeps it. What is still to save is saved first, unless `discard`: after a
+   * change was refused, what the grid shows is not sent again (it may be older than the server's rows the store now has).
+   */
+  private rebuild(discard = false) {
     if (this.rebuilding) {
       this.rebuildAgain = true;
+      this.discardAgain ||= discard;
       return;
     }
     this.rebuilding = (async () => {
+      let dropping = discard;
       do {
         this.rebuildAgain = false;
         await this.engine?.finishEditing();
-        await this.flush();
+        if (dropping) {
+          clearTimeout(this.timer);
+          this.dirty = false;
+        } else {
+          await this.flush();
+        }
         if (this.destroyed) return;
         await this.build();
+        dropping = this.discardAgain;
+        this.discardAgain = false;
       } while (this.rebuildAgain && !this.destroyed);
     })().finally(() => {
       this.rebuilding = null;
@@ -262,6 +310,8 @@ export class UniverSheet {
   }
 
   private async saveWidth(index: number, width: number) {
+    // A column's width is the table's: kept only for a role that may change its columns.
+    if (!this.rights().canChangeStructure) return;
     const sheet = this.store.sheet(this.builtSheetId);
     const column = sheet?.columns[index];
     if (!sheet || !column || column.width === width) return;
@@ -278,6 +328,7 @@ export class UniverSheet {
   // ------------------------------------------------------------- saving
 
   private schedule() {
+    if (!this.rights().canEditRows) return;
     this.dirty = true;
     clearTimeout(this.timer);
     this.timer = setTimeout(() => void this.flush(), SAVE_DELAY_MS);
@@ -289,33 +340,41 @@ export class UniverSheet {
     if (this.syncing) return this.syncing;
     if (!this.dirty) return Promise.resolve();
     let reload = false;
+    let discard = false;
     this.syncing = (async () => {
       try {
         while (this.dirty) {
           this.dirty = false;
-          if (!(await this.syncOnce())) {
+          const outcome = await this.syncOnce();
+          if (outcome !== 'saved') {
             reload = true;
+            discard = outcome === 'refused';
             break;
           }
         }
       } catch (error) {
+        // Refused (or no internet): the store has read the table again from the copy; the grid follows it, nothing sent again.
         this.toasts.error(`Not saved: ${errorText(error)}`);
+        reload = true;
+        discard = true;
       } finally {
         this.knownRows = this.store.sheet(this.builtSheetId)?.rows ?? null;
         this.syncing = null;
       }
-      if (reload && !this.destroyed) this.rebuild();
+      if (reload && !this.destroyed) this.rebuild(discard);
     })();
     return this.syncing;
   }
 
-  /** One round: the grid read, the differences saved, then the grid tidied as the app keeps it. False: the grid must be built again. */
-  private async syncOnce(): Promise<boolean> {
+  /** One round: the grid read, the differences saved, then the grid tidied as the app keeps it. Not `saved`: the grid must be built again. */
+  private async syncOnce(): Promise<SyncOutcome> {
     const engine = this.engine;
     const plan = engine?.gridPlan;
     const sheetId = this.builtSheetId;
     const sheet = this.store.sheet(sheetId);
-    if (!engine || !plan || !sheet) return true;
+    if (!engine || !plan || !sheet) return 'saved';
+    // Never sent from a read-only grid (its guards keep it so; this is the last one).
+    if (!this.rights().canEditRows) return 'refused';
     const options = (column: Column) => this.store.linkOptions(column);
     const records = engine.readRecords();
     const diff = diffRecords(records, sheet.rows, plan.columns, options);
@@ -327,7 +386,11 @@ export class UniverSheet {
         'The sheet was opened again as saved: its rows had lost track of their records.',
         'error',
       );
-      return false;
+      return 'lost';
+    }
+    if (diff.deletions.length && !(this.rights().canDeleteRows)) {
+      this.toasts.show("Your role on this farm doesn't let you delete rows: they were put back.", 'info');
+      return 'refused';
     }
 
     // New rows marked, so each gets its record's ID wherever it has moved meanwhile.
@@ -341,7 +404,8 @@ export class UniverSheet {
       ...diff.staleIds.map((row) => ({ row, column: plan.idColumn, cell: { v: null } })),
     ]);
 
-    if (diff.changes.length) await this.store.updateCells(sheetId, diff.changes);
+    // Refused: the store has said why and read the table again; the grid is built from it again.
+    if (diff.changes.length && !(await this.store.updateCells(sheetId, diff.changes))) return 'refused';
     if (diff.deletions.length) await this.store.deleteRows(sheetId, diff.deletions);
     const added = new Map<string, number>();
     if (diff.additions.length) {
@@ -370,9 +434,10 @@ export class UniverSheet {
       engine.write(ids);
     }
 
-    // The records' order, as they stand in the grid (a sort, a move, rows inserted between).
+    // The records' order, as they stand in the grid (a sort, a move, rows inserted between). A role that may not change the
+    // order keeps it as it is saved: the grid's order is only how it is seen here.
     const now = this.store.sheet(sheetId);
-    if (now) {
+    if (now && this.rights().canReorderRows) {
       const order = diff.additions.length ? engine.recordRows().map(({ id }) => id) : diff.order;
       if (orderChanged(order, now.rows)) await this.store.reorderRows(sheetId, order);
     }
@@ -394,7 +459,7 @@ export class UniverSheet {
       for (const [key, cell] of Object.entries(record.cells)) if (cell) saved.push({ record, key });
     }
     this.tidy(saved, touched, records);
-    return true;
+    return 'saved';
   }
 
   /**

@@ -12,13 +12,13 @@ use crate::services::mac_file::{
 #[tauri::command]
 pub fn export_mac_file(
     db: State<'_, Db>,
-    google: State<'_, crate::services::google::GoogleState>,
+    server: State<'_, crate::services::server::ServerState>,
     mac_id: i64,
     path: String,
 ) -> CmdResult<Saved> {
     let (file, empty_on_open) = {
         let conn = db.conn.lock().map_err(err)?;
-        crate::services::access::guard_mac(&conn, &google, mac_id)?;
+        crate::commands::server::guard_mac(&conn, &server, mac_id)?;
         (build(&conn, mac_id)?, unlinked_with_rows(&conn, mac_id)?)
     };
     let bytes = serde_json::to_vec(&file).map_err(err)?;
@@ -45,6 +45,9 @@ pub fn peek_mac_file(
     google: State<'_, crate::services::google::GoogleState>,
     path: String,
 ) -> CmdResult<Peek> {
+    if crate::services::server::SERVER_VERSION {
+        return Err(crate::services::server::NO_MAC_FILES.into());
+    }
     let email = crate::services::access::require(&google)?;
     let file = read(&path)?;
     let conn = db.conn.lock().map_err(err)?;
@@ -59,6 +62,9 @@ pub fn import_mac_file(
     path: String,
     replace: bool,
 ) -> CmdResult<Imported> {
+    if crate::services::server::SERVER_VERSION {
+        return Err(crate::services::server::NO_MAC_FILES.into());
+    }
     let email = crate::services::access::require(&google)?;
     let file = read(&path)?;
     let mut conn = db.conn.lock().map_err(err)?;

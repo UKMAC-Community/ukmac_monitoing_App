@@ -6,8 +6,7 @@ use tauri::State;
 
 use crate::db::Db;
 use crate::error::{CmdResult, err};
-use crate::services::access;
-use crate::services::google::GoogleState;
+use crate::services::server::ServerState;
 
 /// The name this computer has (System Settings › General › About › Name, e.g. "Chesthara's MacBook Air"), for the sidebar's foot.
 /// Empty when it can't be read.
@@ -68,16 +67,11 @@ pub fn database_info(db: State<'_, Db>) -> CmdResult<DatabaseInfo> {
     })
 }
 
-/// A copy of the whole database, safe to take while the app runs.
+/// A copy of the whole database, safe to take while the app runs. In the server version the copy holds only what the
+/// signed-in person may see (another account's is cleared at sign-in), so nobody else's data goes into a backup.
 #[tauri::command]
-pub fn backup_database(db: State<'_, Db>, google: State<'_, GoogleState>, path: String) -> CmdResult<()> {
-    let email = access::require(&google)?;
-    {
-        let conn = db.conn.lock().map_err(err)?;
-        if access::others_exist(&conn, &email)? {
-            return Err("This computer also holds MACs of other Google accounts, and a backup is a copy of the whole database, so it would copy their data. Sign in with the account that owns this computer's data, or remove the other MACs first.".into());
-        }
-    }
+pub fn backup_database(db: State<'_, Db>, server: State<'_, ServerState>, path: String) -> CmdResult<()> {
+    server.session()?;
     if std::path::Path::new(&path).exists() {
         std::fs::remove_file(&path).map_err(err)?;
     }

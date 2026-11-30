@@ -32,7 +32,7 @@ describe('an ID column the app numbers', () => {
   });
 
   it('is never sent from the open sheet: a row added there has none, and a blanked ID is not a change', () => {
-    const rows: Row[] = [{ rowId: 1, sheetId: 1, position: 1, data: { c1: '1', c2: 'A' }, importId: null, createdAt: '', updatedAt: '' }];
+    const rows: Row[] = [{ rowId: 1, sheetId: 1, position: 1, data: { c1: '1', c2: 'A' }, importId: null, createdAt: '', updatedAt: '', version: 1, createdBy: null, updatedBy: null }];
     const record = (row: number, idText: string, name: string, number?: string): GridRecord => ({
       row,
       idText,

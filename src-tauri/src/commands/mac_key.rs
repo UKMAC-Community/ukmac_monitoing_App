@@ -24,10 +24,14 @@ pub struct MadeKey {
 
 /// The MAC's tables and their Google links as one key. No rows go into it.
 #[tauri::command]
-pub fn export_mac_key(db: State<'_, Db>, google: State<'_, GoogleState>, mac_id: i64) -> CmdResult<MadeKey> {
+pub fn export_mac_key(
+    db: State<'_, Db>,
+    server: State<'_, crate::services::server::ServerState>,
+    mac_id: i64,
+) -> CmdResult<MadeKey> {
     let (file, empty_on_open) = {
         let conn = db.conn.lock().map_err(err)?;
-        crate::services::access::guard_mac(&conn, &google, mac_id)?;
+        crate::commands::server::guard_mac(&conn, &server, mac_id)?;
         (build(&conn, mac_id)?, unlinked_with_rows(&conn, mac_id)?)
     };
     let (sheets, linked) = (file.sheets.len(), file.sheets.iter().filter(|sheet| sheet.google_link.is_some()).count());
@@ -71,6 +75,9 @@ fn refusal(email: &str, title: &str, error: &str) -> String {
 /// What a key holds, and whether this computer already has that MAC. Nothing is shown to an account that can't open the sheets.
 #[tauri::command]
 pub async fn peek_mac_key(db: State<'_, Db>, google: State<'_, GoogleState>, key: String) -> CmdResult<Peek> {
+    if crate::services::server::SERVER_VERSION {
+        return Err(crate::services::server::NO_MAC_FILES.into());
+    }
     let (file, email) = open_key(&google, &key).await?;
     let conn = db.conn.lock().map_err(err)?;
     peek(&conn, &file, Some(&email))
@@ -84,6 +91,9 @@ pub async fn import_mac_key(
     key: String,
     replace: bool,
 ) -> CmdResult<Imported> {
+    if crate::services::server::SERVER_VERSION {
+        return Err(crate::services::server::NO_MAC_FILES.into());
+    }
     let (file, email) = open_key(&google, &key).await?;
     let mut conn = db.conn.lock().map_err(err)?;
     import_as(&mut conn, file, replace, Some(&email))

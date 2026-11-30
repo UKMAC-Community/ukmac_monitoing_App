@@ -2,6 +2,7 @@ import { effect, inject, Injectable, signal, untracked } from '@angular/core';
 
 import { buildPowerBiWorkbook } from '@shared/excel/powerbi-export';
 import { Api, errorText } from './api';
+import { SERVER_EDITION } from './edition';
 import { Toasts } from './toast';
 import { WorkbookStore } from './workbook-store';
 import { baseName } from './paths';
@@ -80,9 +81,13 @@ export class PowerBi {
     return ok ? path : null;
   }
 
-  /** The signed-in Google account, or null. */
+  /** The signed-in account (the UKMAC server's in the server version, else Google's), or null. */
   private async account(): Promise<string | null> {
     try {
+      if (SERVER_EDITION) {
+        const status = await this.api.serverStatus();
+        return status.signedIn ? (status.account?.email ?? '').trim().toLowerCase() || null : null;
+      }
       const status = await this.api.googleStatus();
       return status.signedIn ? (status.email ?? '').trim().toLowerCase() || null : null;
     } catch {
@@ -98,7 +103,17 @@ export class PowerBi {
       const owner = await this.api.getSetting(ACCOUNT_KEY);
       if (!who || (owner && owner !== who)) {
         // Nobody signed in, or the file is another account's: it is left as it is.
-        if (!quiet) this.toasts.error(!who ? 'Sign in with Google first.' : 'This Power BI file belongs to another Google account, so it was not changed.');
+        if (!quiet) {
+          this.toasts.error(
+            SERVER_EDITION
+              ? !who
+                ? 'Sign in to the UKMAC server first (Settings).'
+                : 'This Power BI file belongs to another account, so it was not changed.'
+              : !who
+                ? 'Sign in with Google first.'
+                : 'This Power BI file belongs to another Google account, so it was not changed.',
+          );
+        }
         return false;
       }
       const books = await this.api.getAllWorkbooks();

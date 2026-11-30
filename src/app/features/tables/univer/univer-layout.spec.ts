@@ -35,6 +35,9 @@ const row = (rowId: number, data: Record<string, string>, position = rowId): Row
   importId: null,
   createdAt: '',
   updatedAt: '',
+  version: 1,
+  createdBy: null,
+  updatedBy: null,
 });
 
 describe('dates and day numbers', () => {

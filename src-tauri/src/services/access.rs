@@ -39,6 +39,8 @@ pub fn owns(conn: &Connection, email: &str, mac_id: i64) -> CmdResult<bool> {
 }
 
 /// The signed-in account has this MAC (an error if not signed in, or if it isn't theirs).
+// Used by the Google version (branch `main`) only; kept so merges from `main` stay easy.
+#[allow(dead_code)]
 pub fn guard_mac(conn: &Connection, google: &GoogleState, mac_id: i64) -> CmdResult<String> {
     let email = require(google)?;
     if owns(conn, &email, mac_id)? {
@@ -67,6 +69,8 @@ pub fn guard_sheet(conn: &Connection, google: &GoogleState, sheet_id: i64) -> Cm
 }
 
 /// The signed-in account has the MAC of the table an import was made into.
+// Used by the Google version (branch `main`) only; kept so merges from `main` stay easy.
+#[allow(dead_code)]
 pub fn guard_import(conn: &Connection, google: &GoogleState, import_id: i64) -> CmdResult<String> {
     let sheet_id: Option<i64> = conn
         .query_row("SELECT sheet_id FROM imports WHERE import_id = ?1", [import_id], |row| row.get(0))
@@ -150,6 +154,8 @@ pub fn unowned(conn: &Connection) -> CmdResult<Vec<Unowned>> {
 }
 
 /// MACs of other accounts exist in this database (so copying the whole file would copy their data).
+// Used by the Google version (branch `main`) only; kept so merges from `main` stay easy.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn others_exist(conn: &Connection, email: &str) -> CmdResult<bool> {
     conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM macs WHERE mac_id NOT IN

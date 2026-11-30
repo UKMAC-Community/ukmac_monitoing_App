@@ -29,6 +29,9 @@ pub fn google_save_client(
     client_id: String,
     client_secret: String,
 ) -> CmdResult<GoogleStatus> {
+    if crate::services::server::SERVER_VERSION {
+        return Err(crate::services::server::NO_GOOGLE.into());
+    }
     state.save_client(&client_id, &client_secret)?;
     Ok(state.status())
 }
@@ -38,6 +41,9 @@ pub async fn google_sign_in(
     app: tauri::AppHandle,
     state: State<'_, GoogleState>,
 ) -> CmdResult<GoogleStatus> {
+    if crate::services::server::SERVER_VERSION {
+        return Err(crate::services::server::NO_GOOGLE.into());
+    }
     state.browser_sign_in().await?;
     // The browser is in front: bring the app back.
     if let Some(window) = app.get_webview_window("main") {
@@ -58,6 +64,10 @@ pub async fn google_sign_out(
     state: State<'_, GoogleState>,
     forget_client: Option<bool>,
 ) -> CmdResult<GoogleStatus> {
+    // google.json is shared with the Google version in the same folder: it is left as it is.
+    if crate::services::server::SERVER_VERSION {
+        return Err(crate::services::server::NO_GOOGLE.into());
+    }
     state.sign_out(forget_client.unwrap_or(false)).await?;
     Ok(state.status())
 }
@@ -68,12 +78,18 @@ pub async fn google_list_spreadsheets(
     state: State<'_, GoogleState>,
     query: Option<String>,
 ) -> CmdResult<Vec<DriveFile>> {
+    if crate::services::server::SERVER_VERSION {
+        return Err(crate::services::server::NO_GOOGLE.into());
+    }
     state.list_spreadsheets(query.as_deref()).await
 }
 
 /// A sheet's name and kind, from its link or id.
 #[tauri::command]
 pub async fn google_file_info(state: State<'_, GoogleState>, file: String) -> CmdResult<DriveFile> {
+    if crate::services::server::SERVER_VERSION {
+        return Err(crate::services::server::NO_GOOGLE.into());
+    }
     let id = file_id(&file)?;
     state.file_info(&id).await
 }
@@ -84,6 +100,9 @@ pub async fn google_download(
     state: State<'_, GoogleState>,
     file: String,
 ) -> CmdResult<tauri::ipc::Response> {
+    if crate::services::server::SERVER_VERSION {
+        return Err(crate::services::server::NO_GOOGLE.into());
+    }
     let id = file_id(&file)?;
     state.download(&id).await.map(tauri::ipc::Response::new)
 }

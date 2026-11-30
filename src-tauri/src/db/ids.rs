@@ -67,6 +67,8 @@ fn remember(conn: &Connection, sheet_id: i64, last: i64) -> rusqlite::Result<()>
 }
 
 /// The table's rows have all been taken out, to be put back: the next row is number 1 again.
+// Used by the Google version (branch `main`) only; kept so merges from `main` stay easy.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn restart(conn: &Connection, sheet_id: i64) -> rusqlite::Result<()> {
     conn.execute("DELETE FROM settings WHERE key = ?1", [counter_key(sheet_id)])?;
     Ok(())

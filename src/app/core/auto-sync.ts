@@ -1,6 +1,7 @@
 import { inject, Injectable, signal } from '@angular/core';
 
 import { Api } from './api';
+import { SERVER_EDITION } from './edition';
 import { defaultTab, spreadsheetOf } from './google/connect-plan';
 import { Google, isOffline, noAutoLink } from './google/google';
 import { headerMapOf, matchHeaders } from './google/sheet-sync';
@@ -51,7 +52,8 @@ export class AutoSync {
   private linkedNew = false;
 
   async init() {
-    if (this.started) return;
+    // The server version has no Google Sheets: this never starts there (ServerSync keeps the tables up to date instead).
+    if (this.started || SERVER_EDITION) return;
     this.started = true;
     try {
       this.on.set((await this.api.getSetting(KEY)) !== 'false');

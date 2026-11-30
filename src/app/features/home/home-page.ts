@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 
 import { Icon } from '@shared/ui/icon';
@@ -6,7 +6,10 @@ import { MacDialog } from '@features/mac/mac-dialog';
 import { ImportKeyDialog } from './import-key-dialog';
 import { UpdateButton } from '@core/layout/update-button';
 import { Api, errorText } from '@core/api';
+import { SERVER_EDITION } from '@core/edition';
 import { Google } from '@core/google/google';
+import { Rights } from '@core/rights';
+import { agoText, ServerSync } from '@core/server-sync';
 import { MacList } from '@core/mac-list';
 import type { ImportedMac, Mac } from '@core/models';
 import { Toasts } from '@core/toast';
@@ -15,7 +18,10 @@ import { buildSyncWorkbook } from '@shared/excel/sync-workbook';
 import { formatDate } from '@shared/sheet/columns';
 import { baseName } from '@core/paths';
 
-/** Every MAC on this Mac, under its province (its location), and a new one. */
+/**
+ * Every MAC on this Mac, under its province (its location), and a new one. In the server version: the farms the UKMAC server
+ * lets this account see, a card to sign in while nobody is, and when the copy was last brought up to date.
+ */
 @Component({
   selector: 'app-home-page',
   imports: [RouterLink, Icon, MacDialog, ImportKeyDialog, UpdateButton],
@@ -27,27 +33,63 @@ import { baseName } from '@core/paths';
           <img src="logo/UKMAC_Logo.webp" alt="" />
           <div>
             <h1>UKMAC</h1>
-            <p>Monitoring · kept on this Mac, no server needed</p>
+            @if (serverEdition) {
+              <p>Monitoring · UKMAC server</p>
+              @if (server.signedIn()) {
+                <!-- When this computer's copy was last brought up to date from the server, or why it couldn't be. -->
+                <p class="sync-line" [class.is-error]="!server.pulling() && !!server.lastError()" role="status">
+                  @if (server.pulling()) {
+                    <span class="spinner-sm"></span> Syncing…
+                  } @else if (server.lastError(); as problem) {
+                    <app-icon name="cloud-off" [size]="14" /> Not synced: {{ problem }}
+                  } @else if (server.lastPullAt()) {
+                    <app-icon name="cloud-check" [size]="14" /> Synced {{ syncedAgo() }}
+                  } @else {
+                    <app-icon name="cloud-check" [size]="14" /> Not synced yet
+                  }
+                </p>
+              }
+            } @else {
+              <p>Monitoring · kept on this Mac, no server needed</p>
+            }
           </div>
         </div>
         <div class="hero-actions">
           <app-update-button />
-          <a class="btn btn-plain" routerLink="/settings" title="The look of the app, Google account, Power BI file, backup and updates"><app-icon name="settings" [size]="15" /> Settings</a>
+          <a class="btn btn-plain" routerLink="/settings" [title]="serverEdition ? 'The look of the app, the UKMAC server, Power BI file, backup and updates' : 'The look of the app, Google account, Power BI file, backup and updates'"><app-icon name="settings" [size]="15" /> Settings</a>
         </div>
       </header>
 
+      @if (signInNeeded()) {
+        <section class="card sign-in-card" aria-labelledby="sign-in-title">
+          <span class="empty-icon-wrap"><app-icon name="database" [size]="24" /></span>
+          <div class="grow">
+            <strong id="sign-in-title">Sign in to the UKMAC server</strong>
+            <p>The farms come from the UKMAC server. Sign in in Settings with the email and password an admin gave you: then your farms show here.</p>
+          </div>
+          <a class="btn btn-primary" routerLink="/settings"><app-icon name="settings" [size]="15" /> Go to Settings</a>
+        </section>
+      }
+
+      @if (!signInNeeded() || macs.macs().length) {
       <div class="toolbar">
         <label class="input-wrap search">
           <span class="input-prefix"><app-icon name="search" [size]="15" /></span>
           <input class="input-field has-prefix" type="search" placeholder="Search MACs" [value]="search()" (input)="search.set($any($event.target).value)" />
         </label>
         <div class="toolbar-actions">
-          <button type="button" class="btn btn-secondary" [disabled]="busy()" (click)="openImport()" title="Add a MAC from its key. Its data is read from Google, for accounts that can open the sheets">
-            <app-icon name="upload" /> Import MAC
-          </button>
-          <button type="button" class="btn btn-primary" (click)="openNew()"><app-icon name="plus" /> Create MAC</button>
+          <!-- A MAC key reads Google Sheets: not in the server version. -->
+          @if (!serverEdition) {
+            <button type="button" class="btn btn-secondary" [disabled]="busy()" (click)="openImport()" title="Add a MAC from its key. Its data is read from Google, for accounts that can open the sheets">
+              <app-icon name="upload" /> Import MAC
+            </button>
+          }
+          @if (rights.canCreateFarms()) {
+            <button type="button" class="btn btn-primary" (click)="openNew()"><app-icon name="plus" /> Create MAC</button>
+          }
         </div>
       </div>
+      }
 
       @if (!macs.loaded()) {
         <div class="grid" aria-busy="true" aria-label="Loading MACs">
@@ -61,7 +103,20 @@ import { baseName } from '@core/paths';
         </div>
       }
 
-      @if (macs.loaded() && !macs.macs().length) {
+      @if (serverEdition && macs.loaded() && !macs.macs().length && server.signedIn()) {
+        <div class="card empty-state">
+          <span class="empty-icon-wrap"><app-icon name="sprout" [size]="24" /></span>
+          <strong>No farms yet</strong>
+          <p>No farm on the UKMAC server is open to your account yet. Ask an admin to add you to your farm, then it shows here.</p>
+          @if (rights.canCreateFarms()) {
+            <div class="empty-actions">
+              <button type="button" class="btn btn-primary" (click)="openNew()"><app-icon name="plus" /> Create MAC</button>
+            </div>
+          }
+        </div>
+      }
+
+      @if (!serverEdition && macs.loaded() && !macs.macs().length) {
         <div class="card empty-state">
           <span class="empty-icon-wrap"><app-icon name="sprout" [size]="24" /></span>
           <strong>Start with your first MAC</strong>
@@ -111,16 +166,25 @@ import { baseName } from '@core/paths';
       <div class="menu-scrim" (mousedown)="menu$.set(null)"></div>
       <div class="menu-panel floating" [style.left.px]="menu.x" [style.top.px]="menu.y">
         <button type="button" class="menu-item" (click)="open(menu.mac)"><app-icon name="table" /> Open</button>
-        <button type="button" class="menu-item" (click)="edit(menu.mac)"><app-icon name="edit" /> Edit</button>
-        <button type="button" class="menu-item" (click)="copyKey(menu.mac)" title="Copy one key with this MAC's tables and their Google links. No data is in it: whoever pastes it in Import MAC gets the tables linked and read from Google, if their account can open the sheets"><app-icon name="copy" /> Copy MAC key</button>
-        <button type="button" class="menu-item" (click)="saveInputSheet(menu.mac)" title="An Excel workbook with a tab for each table that is not in Google yet (Zones aside), with the rows it holds now: upload it to Google Drive and open it as a Google Sheet"><app-icon name="table" /> Google Sheet for input…</button>
-        <button type="button" class="menu-item" (click)="openLinkTables(menu.mac)" title="Connect this MAC's tables to the tabs of one Google Sheet, column by column, so importing this MAC's key reads all of them"><app-icon name="refresh" /> Connect Google Sheet…</button>
-        <div class="menu-divider"></div>
-        <button type="button" class="menu-item danger" (click)="remove(menu.mac)"><app-icon name="trash" /> Delete</button>
+        @if (rights.of(menu.mac).canManageFarms) {
+          <button type="button" class="menu-item" (click)="edit(menu.mac)"><app-icon name="edit" /> Edit</button>
+        }
+        <!-- The key and the Google Sheet tools: not in the server version. -->
+        @if (!serverEdition) {
+          <button type="button" class="menu-item" (click)="copyKey(menu.mac)" title="Copy one key with this MAC's tables and their Google links. No data is in it: whoever pastes it in Import MAC gets the tables linked and read from Google, if their account can open the sheets"><app-icon name="copy" /> Copy MAC key</button>
+          <button type="button" class="menu-item" (click)="saveInputSheet(menu.mac)" title="An Excel workbook with a tab for each table that is not in Google yet (Zones aside), with the rows it holds now: upload it to Google Drive and open it as a Google Sheet"><app-icon name="table" /> Google Sheet for input…</button>
+          <button type="button" class="menu-item" (click)="openLinkTables(menu.mac)" title="Connect this MAC's tables to the tabs of one Google Sheet, column by column, so importing this MAC's key reads all of them"><app-icon name="refresh" /> Connect Google Sheet…</button>
+        }
+        @if (rights.of(menu.mac).canManageFarms) {
+          <div class="menu-divider"></div>
+          <button type="button" class="menu-item danger" (click)="remove(menu.mac)"><app-icon name="trash" /> Delete</button>
+        }
       </div>
     }
 
-    <app-import-key-dialog [open]="importOpen()" [busy]="busy()" [error]="importError()" (closed)="importOpen.set(false)" (submitted)="importFromKey($event)" />
+    @if (!serverEdition) {
+      <app-import-key-dialog [open]="importOpen()" [busy]="busy()" [error]="importError()" (closed)="importOpen.set(false)" (submitted)="importFromKey($event)" />
+    }
     <app-mac-dialog [open]="dialogOpen()" [mac]="editing()" (closed)="dialogOpen.set(false)" (saved)="saved($event)" />
   `,
   styles: `
@@ -133,6 +197,13 @@ import { baseName } from '@core/paths';
     .hero h1 { margin: 0; font-size: 1.75rem; font-weight: 700; letter-spacing: -0.03em; line-height: 1.1; }
     .hero p { margin: 4px 0 0; font-size: 0.9375rem; color: var(--text-muted); }
     .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .sync-line { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px !important; font-size: 0.8125rem !important; }
+    .sync-line.is-error { color: var(--danger, #b42318); }
+    .sign-in-card { display: flex; align-items: center; gap: 16px; padding: 20px 22px; }
+    .sign-in-card .empty-icon-wrap { flex: none; }
+    .sign-in-card strong { display: block; font-size: 1.0625rem; font-weight: 600; }
+    .sign-in-card p { margin: 4px 0 0; font-size: 0.875rem; line-height: 1.5; color: var(--text-muted); }
+    @media (max-width: 720px) { .sign-in-card { flex-direction: column; align-items: flex-start; } }
     .search { width: min(420px, 100%); }
     .toolbar-actions { display: flex; align-items: center; gap: 8px; }
     .search .input-field { background: var(--surface); }
@@ -173,6 +244,15 @@ export class HomePage {
   private readonly toasts = inject(Toasts);
   private readonly router = inject(Router);
   private readonly google = inject(Google);
+  readonly server = inject(ServerSync);
+  readonly rights = inject(Rights);
+  /** The server version: farms from the UKMAC server, no keys or Google Sheets. */
+  readonly serverEdition = SERVER_EDITION;
+  /** Nobody is signed in to the server (once that is known): the card that leads to Settings shows. */
+  readonly signInNeeded = computed(() => SERVER_EDITION && this.server.status() !== null && !this.server.signedIn());
+  /** Now, a little behind: "Synced 2 min ago" moves on by itself. */
+  private readonly now = signal(Date.now());
+  readonly syncedAgo = computed(() => agoText(this.server.lastPullAt(), this.now()));
 
   readonly search = signal('');
   readonly dialogOpen = signal(false);
@@ -202,6 +282,8 @@ export class HomePage {
 
   constructor() {
     void this.macs.refresh();
+    const clock = setInterval(() => this.now.set(Date.now()), 30_000);
+    inject(DestroyRef).onDestroy(() => clearInterval(clock));
   }
 
   initial(mac: Mac) {
@@ -241,7 +323,8 @@ export class HomePage {
     const editing = this.editing();
     this.dialogOpen.set(false);
     if (editing) {
-      if (this.store.mac()?.macId === mac.macId) this.store.workbook.update((book) => (book ? { ...book, mac } : book));
+      // The role stays the farm's as it was read, if the saved MAC came back without it.
+      if (this.store.mac()?.macId === mac.macId) this.store.workbook.update((book) => (book ? { ...book, mac: { ...mac, myRole: mac.myRole ?? book.mac.myRole } } : book));
       this.toasts.show(`${mac.macName} saved`);
     } else {
       void this.router.navigate(['/mac', mac.macId]);

@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 
+import { SERVER_EDITION } from '@core/edition';
 import { WorkbookStore } from '@core/workbook-store';
 import { Icon } from '@shared/ui/icon';
 import { NoticeFeed } from './notice-feed';
@@ -91,7 +92,7 @@ import { IMPORTANCE, IMPORTANCE_LEVELS, type Importance } from './notices';
               <span class="empty-icon-wrap"><app-icon name="bell" [size]="24" /></span>
               <strong>You're all caught up</strong>
               <p>
-                Nothing needs your attention right now. An app update, problems the Data Check finds and Google Sheets that cannot be read show here.
+                Nothing needs your attention right now. An app update{{ serverEdition ? ' and problems the Data Check finds show here.' : ', problems the Data Check finds and Google Sheets that cannot be read show here.' }}
                 @if (onlyOpen()) {
                   Choose All MACs to see the others'.
                 }
@@ -130,6 +131,8 @@ import { IMPORTANCE, IMPORTANCE_LEVELS, type Importance } from './notices';
   `,
 })
 export class NoticesPage {
+  /** The server version has no Google Sheets to tell about. */
+  readonly serverEdition = SERVER_EDITION;
   readonly store = inject(WorkbookStore);
   readonly feed = inject(NoticeFeed);
   /** Opened inside a MAC (/mac/:id/notifications), not on its own. */

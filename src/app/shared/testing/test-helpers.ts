@@ -31,6 +31,9 @@ export function makeSheet(
       importId: null,
       createdAt: '2026-11-03 00:00:00',
       updatedAt: '2026-11-03 00:00:00',
+      version: 1,
+      createdBy: null,
+      updatedBy: null,
     })),
   };
 }
@@ -52,6 +55,7 @@ export function makeMac(extra: Partial<Mac> = {}): Mac {
     updatedAt: '2026-11-03 00:00:00',
     sheetCount: 0,
     rowCount: 0,
+    myRole: 'admin',
     ...extra,
   };
 }

@@ -3,6 +3,7 @@ import { RouterLink } from '@angular/router';
 
 import { errorText } from '@core/api';
 import { AutoSync } from '@core/auto-sync';
+import { SERVER_EDITION } from '@core/edition';
 import { Google } from '@core/google/google';
 import type { SheetWithRows } from '@core/models';
 import { Toasts } from '@core/toast';
@@ -36,7 +37,9 @@ const DAYS = 30;
   imports: [Icon, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="pair">
+    <div class="pair" [class.is-single]="serverEdition">
+      <!-- How the tables read their Google Sheets: not in the server version. -->
+      @if (!serverEdition) {
       <section class="card box sheets-box" aria-labelledby="att-sheets">
         <header class="head">
           <h2 class="card-title" id="att-sheets">Google Sheets</h2>
@@ -124,6 +127,7 @@ const DAYS = 30;
           <p class="foot" [title]="unconnected().join(', ')"><span class="eyebrow">Not connected · {{ unconnected().length }}</span> {{ unconnected().join(', ') }}</p>
         }
       </section>
+      }
 
       <section class="card box needs-box" aria-labelledby="att-needs">
         <header class="head">
@@ -192,6 +196,9 @@ const DAYS = 30;
   styles: `
     :host { display: block; }
     .pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: stretch; }
+    .pair.is-single { grid-template-columns: minmax(0, 1fr); }
+    .pair.is-single .needs-wrap { min-height: 0; }
+    .pair.is-single .needs { position: static; max-height: 520px; }
     .box { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
     .head { display: flex; align-items: center; gap: 8px; min-height: 32px; }
     .head .card-title { white-space: nowrap; }
@@ -293,6 +300,8 @@ export class MacAttention {
   readonly sheets = input.required<readonly SheetWithRows[]>();
   readonly macId = input.required<number>();
   private readonly google = inject(Google);
+  /** The server version: only Needs you (no Google Sheets card). */
+  readonly serverEdition = SERVER_EDITION;
 
   /** For each table with a date column: which of the last 30 days (today last) it dates anything on; none: it has no dates. */
   readonly activity = computed(() => {

@@ -3,7 +3,9 @@ import { NgTemplateOutlet } from '@angular/common';
 import { RouterLink } from '@angular/router';
 
 import { Api, errorText } from '@core/api';
+import { SERVER_EDITION } from '@core/edition';
 import { Google } from '@core/google/google';
+import { ServerSync } from '@core/server-sync';
 import type { Dashboard, Kpi, SheetWithRows, SummaryTable } from '@core/models';
 import { baseName } from '@core/paths';
 import { Toasts } from '@core/toast';
@@ -357,11 +359,13 @@ export class SheetExportPage {
   private readonly api = inject(Api);
   private readonly toasts = inject(Toasts);
   private readonly google = inject(Google);
+  private readonly server = inject(ServerSync);
 
   readonly sheet = computed(() => this.store.sheet(Number(this.sheetId())));
   readonly formulas = computed<WorkbookFormulas>(() => this.store.formulas());
   readonly macName = computed(() => this.store.mac()?.macName ?? '');
-  readonly preparedBy = computed(() => this.google.status()?.name ?? '');
+  /** Who the report is by: the account signed in (the UKMAC server's in the server version). */
+  readonly preparedBy = computed(() => (SERVER_EDITION ? (this.server.account()?.fullName ?? '') : (this.google.status()?.name ?? '')));
   readonly madeAt = `${formatDate(todayIso())} ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
 
   readonly orientation = signal<A4Orientation>('portrait');

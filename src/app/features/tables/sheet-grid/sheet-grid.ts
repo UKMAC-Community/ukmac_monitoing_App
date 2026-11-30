@@ -110,6 +110,8 @@ export class SheetGrid {
   readonly formulas = input.required<WorkbookFormulas>();
   readonly linkOptions = input.required<(column: Column) => string[]>();
   readonly allowAdd = input(true);
+  /** Nothing can be typed, pasted, cut or cleared (a role that may only read the table): the cells can still be selected and copied. */
+  readonly readOnly = input(false);
 
   readonly edit = output<CellChange[]>();
   readonly addRows = output<Cells[]>();
@@ -425,6 +427,7 @@ export class SheetGrid {
     this.menu.set(null);
     if (!menu) return;
     const row = this.rows()[menu.index] ?? null;
+    if (this.readOnly()) return;
     this.rowAction.emit({ action, rowIds: this.selectedRows(), row });
     this.focus();
   }
@@ -461,6 +464,7 @@ export class SheetGrid {
   // ------------------------------------------------------- editing
 
   startEdit(initial?: string) {
+    if (this.readOnly()) return;
     const column = this.activeColumn();
     if (!column) return;
     if (column.type === 'formula') return;
@@ -496,6 +500,7 @@ export class SheetGrid {
   commit() {
     if (!this.editing()) return;
     this.editing.set(false);
+    if (this.readOnly()) return;
     const column = this.activeColumn();
     if (!column) return;
     const { r } = this.active();
@@ -681,6 +686,7 @@ export class SheetGrid {
   }
 
   private clearRange() {
+    if (this.readOnly()) return;
     const { top, bottom, left, right } = this.range();
     const changes: CellChange[] = [];
     for (let r = top; r <= bottom; r += 1) {
@@ -697,6 +703,7 @@ export class SheetGrid {
   pasted(event: ClipboardEvent) {
     if (this.editing()) return;
     event.preventDefault();
+    if (this.readOnly()) return;
     const text = event.clipboardData?.getData('text/plain') ?? '';
     if (!text) return;
     let block = parseTsv(text);
