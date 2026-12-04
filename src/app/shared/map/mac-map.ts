@@ -17,6 +17,8 @@ export interface MapShape {
   id: string;
   /** Stands up higher than the other plots on the 3D map (some plots picked out of the rest). */
   lift?: boolean;
+  /** Only its outline on the 3D map, with no colour or body (a plot with nothing to show yet). */
+  bare?: boolean;
   points: [number, number][];
   fill: string;
   stroke: string;

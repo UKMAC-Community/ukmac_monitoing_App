@@ -23,6 +23,9 @@
       @if (mode() === 'sheet' && problemCount()) {
         <span class="badge danger" title="Cells drawn red don't fit their column: a number, a date, a value from the list"><app-icon name="alert" /> {{ problemCount() }} cell{{ problemCount() === 1 ? '' : 's' }} to check</span>
       }
+      @if (sheet.templateKey === 'harvest' && mode() === 'table') {
+        <a class="btn btn-secondary btn-sm" [routerLink]="['visualization']"><app-icon name="chart-stacked" /> More visualization</a>
+      }
       <button type="button" class="btn btn-secondary btn-sm" (click)="toggleExport($event)" [attr.aria-expanded]="exportMenu() !== null">
         <app-icon name="file" /> Export <app-icon name="chevron-down" [size]="14" />
       </button>

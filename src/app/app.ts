@@ -205,7 +205,11 @@ export class App implements OnInit {
       if (/^\/mac\/\d+\/notifications/.test(url)) crumbs.push({ label: 'Notifications' });
       if (url.includes('/data-check')) crumbs.push({ label: 'Data Check' });
       const sheet = match[2] ? this.store.sheet(Number(match[2])) : null;
-      if (sheet) crumbs.push({ label: sheet.heading }, { label: sheet.title });
+      if (sheet) {
+        const more = url.includes('/visualization');
+        crumbs.push({ label: sheet.heading }, { label: sheet.title, ...(more ? { link: ['/mac', mac.macId, 'table', sheet.sheetId] } : {}) });
+        if (more) crumbs.push({ label: 'More visualization' });
+      }
     }
     return crumbs;
   });

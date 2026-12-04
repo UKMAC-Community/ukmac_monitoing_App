@@ -519,14 +519,14 @@ export class MacMap3d implements OnInit, OnDestroy {
               id: 'plots',
               type: 'fill-extrusion',
               source: 'plots',
-              filter: ['all', ['!=', ['get', 'sel'], true], ['!=', ['get', 'lift'], true]],
+              filter: ['all', ['!=', ['get', 'sel'], true], ['!=', ['get', 'lift'], true], ['!=', ['get', 'bare'], true]],
               paint: { 'fill-extrusion-color': ['to-color', ['get', 'fill']], 'fill-extrusion-base': ['get', 'base'], 'fill-extrusion-height': MOVING_TOP as never, 'fill-extrusion-opacity': 0.82, 'fill-extrusion-opacity-transition': { duration: 600, delay: 0 } },
             },
             {
               id: 'plots-lifted',
               type: 'fill-extrusion',
               source: 'plots',
-              filter: ['all', ['!=', ['get', 'sel'], true], ['==', ['get', 'lift'], true]],
+              filter: ['all', ['!=', ['get', 'sel'], true], ['==', ['get', 'lift'], true], ['!=', ['get', 'bare'], true]],
               paint: { 'fill-extrusion-color': ['to-color', ['get', 'fill']], 'fill-extrusion-base': ['get', 'base'], 'fill-extrusion-height': MOVING_TOP as never, 'fill-extrusion-opacity': 0.95, 'fill-extrusion-opacity-transition': { duration: 600, delay: 0 } },
             },
             {
@@ -922,7 +922,7 @@ export class MacMap3d implements OnInit, OnDestroy {
       heights.set(shape.id, { from, to: top });
       return {
         type: 'Feature' as const,
-        properties: { id: shape.id, fill: shape.fill, stroke: shape.id === selected ? '#ffffff' : shape.stroke, sel: shape.id === selected, lift: !!shape.lift && focusing, base: float ? floatAt : 0, top, top0: from },
+        properties: { id: shape.id, fill: shape.fill, stroke: shape.id === selected ? '#ffffff' : shape.stroke, sel: shape.id === selected, bare: !!shape.bare, lift: !!shape.lift && focusing, base: float ? floatAt : 0, top, top0: from },
         geometry: { type: 'Polygon' as const, coordinates: [[...shape.points.map(([lat, lng]) => [lng, lat]), [shape.points[0][1], shape.points[0][0]]]] },
       };
     });
